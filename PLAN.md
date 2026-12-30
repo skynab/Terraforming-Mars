@@ -25,7 +25,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Magnetic field | Restores a global field. A strong one slows atmosphere loss; a weak one speeds it up. See below. |
 | Atmosphere | Sets pressure, which changes temperature, haze, sky color and whether liquid water is stable. |
 | Polar melt | Shrinks the caps and releases water and CO2. |
-| Sea level | Fills terrain below the chosen height. Shows water volume and percent of surface covered. |
+| Sea level | Fills terrain below the chosen height, but only where the sea can flow. Shows water volume and percent of surface covered. |
 | Vegetation | Grows where temperature, pressure, water and elevation allow. Cosmic radiation is shown but does not limit plants, which tolerate far more than Mars has. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
 | Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
@@ -85,6 +85,22 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 - Dust, heat, blast waves and gases from the impact are left out. So is slowing by the air, which barely affects meteors this large.
 - Meteors smaller than 2 km are not offered, because their craters would cover only a few map cells.
 
+## Connected flooding
+
+The sea starts in the lowlands around the north polar cap, where that ice would drain, and spreads only where it can flow. For every map cell the simulation finds the lowest pass on the best route from there. The cell floods once the sea rises above that pass.
+
+| Basin | Joins the sea at |
+|---|---|
+| Utopia | −4,342 m |
+| Isidis | −3,506 m |
+| Argyre | 154 m |
+| Hellas, the deepest | 1,294 m |
+
+- **Check:** a sea at −3,790 m holds 13 million km³. Published values for this ancient ocean are [14 million](https://earthref.org/ERR/18241/) and [12 million](https://escholarship.org/content/qt810840x9/qt810840x9.pdf). Filling every low spot gives 19 million.
+- **Craters** stay dry until the sea rises over the lowest part of their rim.
+- **Limits:** passes narrower than a map cell (4.6 km) can be missed. While a newly joined basin fills, it is drawn already full.
+- **Speed:** the full calculation takes about a second, so it runs in the background after a strike or when ice melts. The water settles a moment later.
+
 ## Phases
 
 1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
@@ -102,6 +118,6 @@ Phases 1–3 make a usable first release.
 
 - **Slower devices:** detail adjusts automatically, and the first view uses only the small map. Looking straight down at a pole on the globe is the slowest view: about 12 frames per second on Intel HD 630 graphics.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
-- **Isolated basins:** a simple sea level fills every low spot, even those cut off from the ocean. Connected flooding can come later.
+- **One sea:** all water is treated as one sea that starts in the north. Lakes in cut-off basins are not modeled, so water from the southern ice also ends up in the northern sea.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.
 - **Data terms:** USGS lists use constraints as "None", but no explicit license was found. Check its policy before launch and keep the credit on the page.

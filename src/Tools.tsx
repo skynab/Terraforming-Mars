@@ -5,8 +5,8 @@ import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
 
-/** Lowest sea slider position, just below the deepest point on Mars. */
-export const DRY_LEVEL = -8200
+/** Lowest sea slider position, just below where the sea starts to fill. */
+export const DRY_LEVEL = -6300
 
 /** What the panel controls. Slider positions that need no conversion to use. */
 export type Settings = Omit<Controls, 'sea'> & { seaLevel: number; meltwaterOnly: boolean }
@@ -174,6 +174,7 @@ export function Tools(props: {
           <Facts
             rows={[
               ['Mars under water', format.percent(w.water.coverage)],
+              ['Dry basins below sea level', format.percent(w.water.cutOff)],
               ['Water in the sea', format.cubicKm(w.water.waterKm3)],
               ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
               ['Deepest point', format.metres(w.water.deepest)],
@@ -181,7 +182,10 @@ export function Tools(props: {
             ]}
           />
         )}
-        <p className="note">Ice depth is estimated from the terrain.</p>
+        <p className="note">
+          The sea starts near the north pole and spreads only where water can flow. Ice depth is estimated from the
+          terrain.
+        </p>
       </Tool>
 
       <Tool title="Magnetic field" disabled={disabled}>

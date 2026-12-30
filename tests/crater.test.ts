@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { Heightmap, MARS_RADIUS_M, type HeightmapManifest } from '../src/data/heightmap.ts'
 import { DEG, fromTile } from '../src/globe/geo.ts'
 import { bowl, craterFor, type Impact, type Strike } from '../src/sim/crater.ts'
+import { solve } from '../src/sim/flood.ts'
 import { inflatePlanet } from '../src/sim/loadPlanet.ts'
 import { Planet } from '../src/sim/planet.ts'
 
@@ -123,21 +124,52 @@ describe('strikes', () => {
     const c = craterFor(late)
     expect(Math.abs(around(dry, late, 0.4, 180) - (c.rim - c.depth))).toBeLessThan(100)
   })
-  it('let the sea refill the new hole', () => {
+  it('stay dry behind their rims until the sea rises over them', () => {
     const p = flat(0, 100)
-    expect(p.apply({ melt: 0, sea: 0 }).waterKm3).toBe(0)
-    p.setStrikes([hit(0, 0, { size: 60_000 })])
-    const { waterKm3, coverage } = p.apply({ melt: 0, sea: 0 })
+    const s = hit(0, 0, { size: 60_000 })
+    p.setStrikes([s])
+    const low = p.apply({ melt: 0, sea: 101 })
+    expect(p.ground(0, 0)).toBeLessThan(-1000)
+    expect(p.seaAt(0, 0)).toBe(-Infinity)
+    expect(p.seaAt(2, 0.5)).toBe(101)
+    expect(low.cutOff).toBeGreaterThan(0)
+    const sea = Math.ceil(p.reachAt(0, 0)) + 1
+    expect(sea).toBeGreaterThan(110)
+    const { waterKm3, cutOff } = p.apply({ melt: 0, sea })
+    expect(p.seaAt(0, 0)).toBe(sea)
+    expect(cutOff).toBeCloseTo(0, 6)
     let km3 = 0
     const { width, height, data } = p.base
     for (let i = 0; i < data.length; i++) {
       const lat = (0.5 - (Math.floor(i / width) + 0.5) / height) * Math.PI
       const area = (((MARS_RADIUS_M / 1000) * 2 * Math.PI) / width) ** 2 * Math.cos(lat)
-      km3 += (Math.max(0, -data[i]) / 1000) * area
+      km3 += (Math.max(0, sea - data[i]) / 1000) * area
     }
     expect(waterKm3 / km3).toBeCloseTo(1, 2)
-    expect(coverage).toBeGreaterThan(0)
   })
+})
+
+it('work out the water in the background and end up the same', async () => {
+  const strikes = [hit(20, 10, { size: 40_000 }), hit(-60, 80, { size: 30_000 })]
+  const [now, later] = [flat(500, 0), flat(500, 0)]
+  let asked = 0
+  later.solveLater = async (task) => (asked++, solve(task))
+  const done = new Promise<void>((resolve) => (later.onFlooded = resolve))
+  now.setStrikes(strikes)
+  later.setStrikes(strikes.slice(0, 1))
+  // New holes start out dry, and a second strike before the answer is not lost.
+  later.apply({ melt: 0, sea: 5000 })
+  expect(later.seaAt(20 * DEG, 10 * DEG)).toBe(-Infinity)
+  later.setStrikes(strikes)
+  later.apply({ melt: 0, sea: 50 })
+  await done
+  later.apply({ melt: 0, sea: 50 })
+  expect(asked).toBe(2)
+  later.solveLater = null
+  for (const melt of [0, 0.4, 1]) {
+    expect(later.apply({ melt, sea: 50 })).toEqual(now.apply({ melt, sea: 50 }))
+    expect(later.reach).toEqual(now.reach)
+  }
 })
 
 it('is quick on the real map, and matches between detail levels', async () => {
@@ -158,9 +190,16 @@ it('is quick on the real map, and matches between detail levels', async () => {
   fine.setStrikes([s, hit(30, 80, { size: 100_000, speed: 40_000 })])
   const big = performance.now()
   fine.setStrikes([s])
-  console.log(`strike ${(small - start).toFixed()} ms, largest at pole ${(big - small).toFixed()} ms, undo ${(performance.now() - big).toFixed()} ms`)
+  const undone = performance.now()
+  fine.apply({ melt: 0, sea: 0 })
+  const applied = performance.now()
+  fine.apply({ melt: 0.5, sea: 0 })
+  const melted = performance.now()
+  fine.apply({ melt: 1, sea: 0 })
+  console.log(`water ${(applied - undone).toFixed()} ms, half melted ${(melted - applied).toFixed()} ms, all melted ${(performance.now() - melted).toFixed()} ms`)
+  console.log(`strike ${(small - start).toFixed()} ms, largest at pole ${(big - small).toFixed()} ms, undo ${(undone - big).toFixed()} ms`)
   coarse.setStrikes([s])
   for (const r of [0, 0.4, 1.5]) {
     expect(Math.abs(around(fine, s, r, 45) - around(coarse, s, r, 45))).toBeLessThan(400)
   }
-})
+}, 20_000)

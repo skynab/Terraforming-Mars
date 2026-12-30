@@ -43,7 +43,7 @@ export const PRESETS: Preset[] = [
   },
   {
     name: 'Giant impact',
-    note: 'A 60 km asteroid hits the shore of a northern sea, and the water pours in.',
+    note: 'A 60 km asteroid hits the shore of a northern sea. Its rim keeps the water out until the sea rises above it.',
     settings: {
       seaLevel: -3790,
       pressure: 1000,

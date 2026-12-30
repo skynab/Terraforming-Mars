@@ -81,17 +81,19 @@ const SPOTS = Array.from({ length: 12_000 }, (_, i, n = 12_000) => ({
 
 const spotCache = new WeakMap<
   Planet,
-  { melt: number; version: number; ground: Float32Array; ice: Float32Array }
+  { melt: number; version: number; reachVersion: number; ground: Float32Array; ice: Float32Array; reach: Float32Array }
 >()
 
 function spotsOf(planet: Planet, melt: number) {
   const cached = spotCache.get(planet)
-  if (cached?.melt === melt && cached.version === planet.version) return cached
+  if (cached?.melt === melt && cached.version === planet.version && cached.reachVersion === planet.reachVersion) return cached
   const fresh = {
     melt,
     version: planet.version,
+    reachVersion: planet.reachVersion,
     ground: Float32Array.from(SPOTS, (s) => planet.ground(s.lon, s.lat)),
     ice: Float32Array.from(SPOTS, (s) => planet.iceLeft(s.lon, s.lat)),
+    reach: Float32Array.from(SPOTS, (s) => planet.reachAt(s.lon, s.lat)),
   }
   spotCache.set(planet, fresh)
   return fresh
@@ -121,12 +123,12 @@ export function simulate(planet: Planet, c: Controls): World {
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
   planet.setStrikes(c.strikes)
   const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
-  const { ground, ice } = spotsOf(planet, c.melt)
+  const { ground, ice, reach } = spotsOf(planet, c.melt)
 
   const states = { frozen: 0, liquid: 0, boiling: 0 }
   const land: number[] = []
   SPOTS.forEach(({ lat }, i) => {
-    if (ground[i] < water.seaLevel) {
+    if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) {
       const t = temperatureAt(climate, lat, water.seaLevel)
       states[waterState(t, pressureAt(pressure, water.seaLevel))]++
     } else if (ice[i] < 5) land.push(i)

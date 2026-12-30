@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Heightmap, MARS_RADIUS_M, type HeightmapManifest } from '../src/data/heightmap.ts'
+import { DRY_LEVEL } from '../src/Tools.tsx'
 import { DEG } from '../src/globe/geo.ts'
 import { inflatePlanet } from '../src/sim/loadPlanet.ts'
 import { MARS_AREA_KM2, Planet } from '../src/sim/planet.ts'
@@ -15,7 +16,7 @@ it('matches the exact volume on a planet with a simple shape', () => {
   const data = Int16Array.from({ length: W * H }, (_, i) =>
     Math.round(5000 * Math.sin((90 - ((Math.floor(i / W) + 0.5) / H) * 180) * DEG)),
   )
-  const planet = new Planet(new Heightmap(data, W, H), new Int16Array(W * 200 * 2))
+  const planet = new Planet(new Heightmap(data, W, H), new Int16Array(W * 200 * 2), { lon: 0, lat: -89.9 * DEG })
   for (const level of [-3000, 0, 2500]) {
     const { waterKm3, coverage } = planet.apply({ melt: 0, sea: level })
     const exact = (2 * Math.PI * MARS_RADIUS_M ** 2 * (level + 5000) ** 2) / (2 * 5000) / 1e9
@@ -40,14 +41,14 @@ describe('Mars', () => {
   })
 
   /** Water volume and coverage from evenly spread sample points, not map cells. */
-  const survey = (planet: Planet) => {
+  const survey = (planet: Planet, level = (lon: number, lat: number) => planet.seaAt(lon, lat)) => {
     const N = 400_000
     let depth = 0
     let wet = 0
     for (let i = 0; i < N; i++) {
       const lat = Math.asin(1 - (2 * (i + 0.5)) / N)
       const lon = ((i * 2.399963229728653) % (2 * Math.PI)) - Math.PI
-      const d = planet.seaLevel - planet.ground(lon, lat)
+      const d = level(lon, lat) - planet.ground(lon, lat)
       if (d <= 0) continue
       depth += d
       wet++
@@ -56,9 +57,10 @@ describe('Mars', () => {
   }
 
   it.each([
-    [-5000, 0],
+    [-4500, 0],
     [-2540, 0],
     [0, 0],
+    [2000, 0],
     [-3000, 0.6],
     [-4000, 1],
   ])('sea at %i m with %f of the ice melted matches a separate survey', (sea, melt) => {
@@ -68,11 +70,28 @@ describe('Mars', () => {
     within(out.coverage, check.coverage, 0.01)
   })
 
-  it('agrees with a published ocean volume', () => {
-    // Carr & Head 2003: 19 million km³ below the Deuteronilus shoreline at -3792 m.
+  it('agrees with published volumes at the Deuteronilus shoreline', () => {
     for (const planet of [coarse, mars]) {
-      within(planet.apply({ melt: 0, sea: -3792 }).waterKm3, 19e6, 0.05)
+      const out = planet.apply({ melt: 0, sea: -3792 })
+      // The northern ocean alone: 12 million km³ (Citron et al. 2018) to 14 million (Head et al. 1999).
+      expect(out.waterKm3).toBeGreaterThan(12e6)
+      expect(out.waterKm3).toBeLessThan(14e6)
+      // Carr & Head 2003: 19 million km³ in all the ground below -3792 m, cut off or not.
+      const all = survey(planet, () => -3792)
+      within(all.volume, 19e6, 0.05)
+      expect(Math.abs(out.cutOff - (all.coverage - out.coverage))).toBeLessThan(0.003)
     }
+  })
+
+  it('keeps cut-off basins dry until the sea reaches their lowest pass', () => {
+    const wet = (sea: number, lon: number, lat: number) => {
+      mars.apply({ melt: 0, sea })
+      return mars.sample(lon * DEG, lat * DEG) === sea
+    }
+    // The north pole basin first, then Utopia, and Hellas last, though it is far deeper.
+    expect([wet(-4600, -150, 76), wet(-4600, 118, 46)]).toEqual([true, false])
+    expect([wet(-4300, 118, 46), wet(-4300, 70, -42)]).toEqual([true, false])
+    expect([wet(1200, 70, -42), wet(1400, 70, -42)]).toEqual([false, true])
   })
 
   it('has the published amount of ice', () => {
@@ -95,6 +114,14 @@ describe('Mars', () => {
       }
       const volume = (left / N / 1000) * MARS_AREA_KM2 * (band / 2)
       expect(Math.abs(volume - 2_421_000 * (1 - melt))).toBeLessThan(2_421_000 * 0.01)
+    }
+  })
+
+  it('is dry at the lowest slider position, and starts to fill soon after', () => {
+    for (const planet of [coarse, mars]) {
+      expect(planet.apply({ melt: 0, sea: DRY_LEVEL }).waterKm3).toBe(0)
+      expect(planet.apply({ melt: 1, sea: DRY_LEVEL }).waterKm3).toBe(0)
+      expect(planet.apply({ melt: 0, sea: DRY_LEVEL + 300 }).waterKm3).toBeGreaterThan(0)
     }
   })
 

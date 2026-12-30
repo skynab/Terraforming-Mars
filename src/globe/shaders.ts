@@ -16,6 +16,7 @@ uniform isampler2D uIce; // thickness: northern rows, then southern rows
 uniform int uIceRows;
 uniform vec2 uIceLoss;   // metres melted off the northern and southern caps
 uniform float uSea;      // sea level in metres
+uniform isampler2D uReach; // how high the sea must be to reach each cell
 uniform bool uDetail;    // whether any close-up tiles are loaded
 uniform vec2 uTileGrid;  // size of the whole close-up grid
 uniform int uTileSize;
@@ -93,6 +94,21 @@ vec2 groundAt(vec2 ll) {
     mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y);
   return vec2(ground.x + closeUp(ll), ground.y);
 }
+
+int reachTexel(ivec2 p) {
+  ivec2 g = ivec2(uGrid);
+  return texelFetch(uReach, ivec2((p.x + 2 * g.x) % g.x, clamp(p.y, 0, g.y - 1)), 0).r;
+}
+
+// Sea level here, or far below the ground where the sea does not reach.
+// Must match Planet.seaAt().
+float seaAt(vec2 ll) {
+  ivec2 i = ivec2(floor(vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uGrid - 0.5));
+  int lowest = min(
+    min(reachTexel(i), reachTexel(i + ivec2(1, 0))),
+    min(reachTexel(i + ivec2(0, 1)), reachTexel(i + ivec2(1, 1))));
+  return float(lowest) < uSea ? uSea : -1e5;
+}
 `
 
 export const terrainVertex = /* glsl */ `
@@ -118,7 +134,8 @@ vec3 place(vec2 p, float h) {
 
 void main() {
   vPlane = aChunk.xy + position.xy * aChunk.z;
-  float h = max(groundAt(lonLatOf(vPlane)).x, uSea) * uExaggeration / uRadiusM;
+  vec2 ll = lonLatOf(vPlane);
+  float h = max(groundAt(ll).x, seaAt(ll)) * uExaggeration / uRadiusM;
   vWall = 0.0;
   if (position.z > 0.5) {
     if (uRegion > 0.0 && max(abs(vPlane.x), abs(vPlane.y)) > uRegion * 0.99999) {
@@ -227,8 +244,9 @@ void main() {
     vec3 side = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     // Cut through a region: water over ice over rock.
     vec2 edge = groundAt(lonLatOf(vPlane));
+    float sea = seaAt(lonLatOf(vPlane));
     float level = vPosition.z * uRadiusM / uExaggeration;
-    vec3 layer = level > edge.x ? waterColor(edge.x < uSea ? uSea - level : 0.0)
+    vec3 layer = level > edge.x ? waterColor(edge.x < sea ? sea - level : 0.0)
       : level > edge.x - edge.y ? ICE * 0.8 : vec3(0.36, 0.22, 0.16);
     outColor = vec4(layer * (0.45 + 0.5 * max(dot(side, uSun), 0.0)), 1.0);
     return;
@@ -236,6 +254,7 @@ void main() {
   vec2 ll = lonLatOf(vPlane);
   vec2 ground = groundAt(ll);
   float h = ground.x;
+  float sea = seaAt(ll);
   // Measure slope over at least one data cell, and at least one screen pixel.
   float pixel = fwidth(vPlane.y);
   float cell = PI / uGrid.y;
@@ -258,7 +277,7 @@ void main() {
 
   // Direction from the planet's centre, with longitude 0 facing +z.
   vec3 out3 = vec3(cos(ll.y) * sin(ll.x), sin(ll.y), cos(ll.y) * cos(ll.x));
-  float temperature = temperatureAt(ll.y, max(h, uSea));
+  float temperature = temperatureAt(ll.y, max(h, sea));
   vec3 color = surfaceColor(h);
   if (uColorMode == 1) color = elevationColor(h);
   if (uColorMode == 2) color = temperatureColor(temperature - 273.15);
@@ -274,7 +293,7 @@ void main() {
   color *= 0.22 + max(dot(n, uSun), 0.0);
 
   // Water gets a flat surface with a soft glint, and a smooth shoreline.
-  float depth = uSea - h;
+  float depth = sea - h;
   float wet = clamp(depth / max(fwidth(h), 0.01) + 0.5, 0.0, 1.0);
   if (wet > 0.0) {
     vec3 halfway = normalize(uSun + normalize(cameraPosition - vPosition));

@@ -56,12 +56,14 @@ export function App() {
   const [copied, setCopied] = useState('')
   const [world, setWorld] = useState<World | null>(null)
 
+  // Counts background flood results, so the water is worked out again.
+  const [floods, setFloods] = useState(0)
   useEffect(() => {
     if (!planet) return
     const next = simulate(planet, toControls(settings))
     setWorld(next)
     globe.current?.setWorld(next, settings.field)
-  }, [planet, settings])
+  }, [planet, settings, floods])
 
   // Keep the address bar in step, so copying it or reloading keeps everything.
   const latest = useRef<Omit<Shared, 'view'>>(linked)
@@ -168,6 +170,7 @@ export function App() {
       for (const [i, level] of usable.entries()) {
         const next = await loadPlanet(DATA, level)
         if (cancelled) return
+        next.onFlooded = () => setFloods((n) => n + 1)
         next.setStrikes(latest.current.settings.strikes)
         g.setPlanet(next)
         if (i === 0 && linked.view) g.restoreView(linked.view)

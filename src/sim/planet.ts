@@ -1,8 +1,12 @@
 import { MARS_RADIUS_M, type HeightField, type Heightmap } from '../data/heightmap.ts'
+import type { LonLat } from '../globe/geo.ts'
 import { shaper, type Strike } from './crater.ts'
+import { NORTH_BASIN, cellAt, solve, spread, type Solved, type Task } from './flood.ts'
 
 /** Ice thickness is stored for latitudes within this many degrees of each pole. */
 export const ICE_BAND_DEG = 20
+/** Ground this close above where the sea starts is all part of the first sea, in metres. */
+const FIRST_SEA = 20
 /** Litres of water from a litre of ice. */
 const WATER_PER_ICE = 0.917
 
@@ -30,12 +34,18 @@ export class Hypsometry {
   /** Volume (km³) and flooded area (km²) for a sea at min + i metres. */
   private readonly volumes: Float64Array
   private readonly flooded: Float64Array
+  /** Extra volume (km³) in basins that open up at each height. */
+  private readonly opened: Float64Array
+  /** Lowest ground reached by then. */
+  private readonly floor: Float64Array
 
   constructor(min: number, max: number) {
     this.min = min
     this.area = new Float64Array(max - min + 2)
     this.volumes = new Float64Array(this.area.length)
     this.flooded = new Float64Array(this.area.length)
+    this.opened = new Float64Array(this.area.length)
+    this.floor = new Float64Array(this.area.length)
   }
 
   add(height: number, areaKm2: number) {
@@ -48,18 +58,47 @@ export class Hypsometry {
     for (let i = from; i < to; i++) area[heights[i] - min] += areaKm2
   }
 
-  copyAreas(from: Hypsometry) {
+  /** Adds cells that water only reaches at some greater height. */
+  addReached(heights: Int16Array, reach: Int16Array, from: number, to: number, areaKm2: number, offset = 0) {
+    const { area, opened, floor, min } = this
+    for (let i = from; i < to; i++) {
+      const h = heights[i - offset]
+      const at = Math.max(h, reach[i])
+      area[at - min] += areaKm2
+      opened[at - min] += ((at - h) / 1000) * areaKm2
+      if (h < floor[at - min]) floor[at - min] = h
+    }
+  }
+
+  copy(from: Hypsometry) {
     this.area.set(from.area)
+    this.opened.set(from.opened)
+    this.floor.set(from.floor)
+  }
+
+  /** The sea now reaches a cell at `to` instead of `from`. */
+  reachSooner(height: number, from: number, to: number, areaKm2: number) {
+    const { area, opened, floor, min } = this
+    area[from - min] -= areaKm2
+    opened[from - min] -= ((from - height) / 1000) * areaKm2
+    area[to - min] += areaKm2
+    opened[to - min] += ((to - height) / 1000) * areaKm2
+    floor[to - min] = Math.min(floor[to - min], height)
   }
 
   clear() {
     this.area.fill(0)
+    this.opened.fill(0)
+    this.floor.fill(Infinity)
   }
 
   finish() {
     for (let i = 1; i < this.area.length; i++) {
       this.flooded[i] = this.flooded[i - 1] + this.area[i - 1]
-      this.volumes[i] = this.volumes[i - 1] + this.flooded[i] / 1000
+      // A basin that opens up fills over the next metre of sea level. That stands in
+      // for the sea waiting at the pass while the water runs through.
+      this.volumes[i] = this.volumes[i - 1] + this.flooded[i] / 1000 + this.opened[i - 1]
+      this.floor[i] = Math.min(this.floor[i], this.floor[i - 1])
     }
   }
 
@@ -69,6 +108,12 @@ export class Hypsometry {
 
   areaAt(level: number) {
     return this.lookup(this.flooded, level)
+  }
+
+  /** Lowest ground under a sea at this level. */
+  floorAt(level: number) {
+    const i = Math.ceil(level - this.min) - 1
+    return i < 0 ? Infinity : this.floor[Math.min(i, this.floor.length - 1)]
   }
 
   levelFor(volume: number): number {
@@ -103,6 +148,8 @@ export interface Outcome {
   seaLevel: number
   /** Share of the planet under water, 0 to 1. */
   coverage: number
+  /** Share of the planet that is below sea level but that the sea cannot reach. */
+  cutOff: number
   waterKm3: number
   /** Depth if the water were spread evenly over the whole planet, in metres. */
   evenDepth: number
@@ -159,6 +206,31 @@ export class Planet implements HeightField {
   /** Land without ice, which only strikes change. */
   private readonly fixedLand: Hypsometry
   private readonly land: Hypsometry
+  /** The same land, by when the sea reaches it. */
+  private readonly reached: Hypsometry
+  /** The part of `reached` between the icy bands, before any ice melts. */
+  private readonly fixedReached: Hypsometry
+  /** How high the sea must be to reach each map cell, in metres. */
+  readonly reach: Int16Array
+  /** Goes up whenever `reach` changes. */
+  reachVersion = 0
+  /** The same with no ice melted, or null when the terrain has changed since. */
+  private unmelted: Int16Array | null
+  /** Cells where the sea starts, and their original heights. */
+  private readonly start: Int32Array
+  private readonly startHeights: Int16Array
+  /**
+   * Runs solve() in the background. Until it answers, the sea keeps its old
+   * limits. Without it, apply() waits for the answer.
+   */
+  solveLater: ((task: Task) => Promise<Solved>) | null = null
+  /** Called when a background answer is in and apply() should run again. */
+  onFlooded = () => {}
+  private solving = false
+  /** Counts the changes that need a new answer. */
+  private asked = 0
+  /** Whole-metre heights of the two icy bands with the melted ice removed. */
+  private readonly bands: Int16Array
   private caps: Cap[] = []
   private readonly lowest: number
   private readonly highest: number
@@ -167,7 +239,8 @@ export class Planet implements HeightField {
   /** Strikes so far, with the map rows each one replaced. */
   private readonly struck: { strike: Strike; firstRow: number; heights: Int16Array; ice: Int16Array }[] = []
 
-  constructor(base: Heightmap, ice: Int16Array) {
+  /** The sea starts at `seaFrom` and spreads from there. */
+  constructor(base: Heightmap, ice: Int16Array, seaFrom: LonLat = NORTH_BASIN, unmelted?: Int16Array) {
     this.base = base
     this.ice = ice
     this.iceRows = (base.height * ICE_BAND_DEG) / 180
@@ -177,8 +250,20 @@ export class Planet implements HeightField {
     this.highest = Math.min(32_767, base.max + PILE_ROOM)
     this.fixedLand = new Hypsometry(this.lowest, this.highest)
     this.land = new Hypsometry(this.lowest, this.highest)
+    this.reached = new Hypsometry(this.lowest, this.highest)
+    this.fixedReached = new Hypsometry(this.lowest, this.highest)
+    this.bands = new Int16Array(ice.length)
     this.measureIce()
     this.measureLand()
+    const { data, width, height } = base
+    const first = cellAt(seaFrom, width, height)
+    const reach = unmelted ?? spread({ data, width, from: [first] })
+    this.start = Int32Array.from(cellsBelow(reach, data[first] + FIRST_SEA))
+    this.startHeights = Int16Array.from(this.start, (i) => data[i])
+    for (const i of this.start) reach[i] = data[i]
+    this.unmelted = reach
+    this.reach = reach.slice()
+    this.measureReach()
     this.originalIceKm3 = this.totalIceKm3
     this.apply({ melt: 0, sea: -Infinity })
   }
@@ -201,6 +286,93 @@ export class Planet implements HeightField {
         }
       }
     }
+  }
+
+  /** Everything solve() needs to know about the planet as it is now. */
+  private task(): Task {
+    const { base, ice, bands, iceRows, start, startHeights, unmelted } = this
+    const { data, width, height } = base
+    const skip = (height - 2 * iceRows) * width
+    const changed = new Int32Array(this.caps[0].heights.length + this.caps[1].heights.length)
+    let n = 0
+    for (let i = 0; i < ice.length; i++) {
+      const south = i >= ice.length / 2
+      const loss = Math.min(ice[i], this.loss[south ? 1 : 0])
+      bands[i] = Math.round(data[south ? i + skip : i] - loss)
+      if (loss > 0) changed[n++] = i
+    }
+    // Craters dug into the starting area are cut off by their rims.
+    const intact = start.filter((cell, k) => data[cell] >= startHeights[k])
+    return {
+      data,
+      width,
+      from: intact.length ? intact : start,
+      unmelted,
+      bands: { rows: iceRows, heights: bands, changed: changed.slice(0, n) },
+    }
+  }
+
+  private measureReach() {
+    const { base, iceRows, fixedReached, unmelted } = this
+    const { width, height, data } = base
+    fixedReached.clear()
+    for (let row = iceRows; row < height - iceRows; row++) {
+      fixedReached.addReached(data, unmelted!, row * width, (row + 1) * width, cellAreaKm2(width, height, row))
+    }
+  }
+
+  private accept({ unmelted, reach, sooner }: Solved) {
+    const { base, bands, iceRows, reached } = this
+    const { width, height, data } = base
+    const terrainChanged = !this.unmelted
+    this.unmelted = unmelted
+    this.reach.set(reach)
+    this.reachVersion++
+    if (terrainChanged) this.measureReach()
+
+    reached.copy(this.fixedReached)
+    for (const i of sooner) {
+      reached.reachSooner(data[i], unmelted[i], reach[i], cellAreaKm2(width, height, Math.floor(i / width)))
+    }
+    const skip = (height - 2 * iceRows) * width
+    for (let r = 0; r < iceRows * 2; r++) {
+      const [row, offset] = r < iceRows ? [r, 0] : [r + height - 2 * iceRows, skip]
+      const start = row * width
+      reached.addReached(bands, reach, start, start + width, cellAreaKm2(width, height, row), offset)
+    }
+    reached.finish()
+  }
+
+  private async solveSoon() {
+    if (this.solving) return
+    this.solving = true
+    try {
+      for (let answered = -1; answered !== this.asked; ) {
+        answered = this.asked
+        const solved = await this.solveLater!(this.task())
+        if (answered === this.asked) this.accept(solved)
+      }
+    } catch {
+      this.solveLater = null
+      this.accept(solve(this.task()))
+    }
+    this.solving = false
+    this.onFlooded()
+  }
+
+  /**
+   * Stands in until the answer comes: new holes stay dry, and raised ground
+   * holds water back.
+   */
+  private guess(before: Int16Array, firstCell: number) {
+    const { reach, highest } = this
+    const { data } = this.base
+    before.forEach((old, n) => {
+      const i = firstCell + n
+      if (data[i] < old) reach[i] = highest
+      else if (data[i] > reach[i]) reach[i] = data[i]
+    })
+    this.reachVersion++
   }
 
   private measureIce() {
@@ -236,7 +408,8 @@ export class Planet implements HeightField {
 
   /**
    * Makes the terrain match a list of strikes, oldest first. Strikes that are
-   * already there are kept, so adding one or undoing the last is quick.
+   * already there are kept, so adding one or undoing the last is quick. The sea
+   * only takes notice at the next apply().
    */
   setStrikes(strikes: readonly Strike[]) {
     const { struck, base, ice } = this
@@ -244,20 +417,30 @@ export class Planet implements HeightField {
     while (same < struck.length && struck[same].strike === strikes[same]) same++
     if (same === struck.length && same === strikes.length) return
     let iceChanged = false
+    // The rows that change, as they were, to guess at the water until it is worked out.
+    const patches: { first: number; heights: Int16Array }[] = []
     while (struck.length > same) {
       const last = struck.pop()!
-      base.data.set(last.heights, last.firstRow * base.width)
+      const first = last.firstRow * base.width
+      patches.push({ first, heights: base.data.slice(first, first + last.heights.length) })
+      base.data.set(last.heights, first)
       if (last.ice.length) {
         ice.set(last.ice)
         iceChanged = true
       }
     }
     if (iceChanged) this.measureIce()
-    for (const strike of strikes.slice(same)) this.strike(strike)
+    for (const strike of strikes.slice(same)) {
+      this.strike(strike)
+      const { firstRow, heights } = struck[struck.length - 1]
+      patches.push({ first: firstRow * base.width, heights })
+    }
     base.measure()
     this.measureLand()
-    this.melt = -1
     this.version++
+    this.unmelted = null
+    this.melt = -1
+    if (this.solveLater) for (const { first, heights } of patches) this.guess(heights, first)
   }
 
   private strike(strike: Strike) {
@@ -327,15 +510,17 @@ export class Planet implements HeightField {
     // Ice blasted out by meteors ends up as water too.
     const iceLeftKm3 = this.totalIceKm3 * (1 - melt)
     const meltwaterKm3 = Math.max(0, this.originalIceKm3 - iceLeftKm3) * WATER_PER_ICE
-    const level = sea === 'meltwater' ? this.land.levelFor(meltwaterKm3) : sea
-    const waterKm3 = this.land.volumeAt(level)
+    const level = sea === 'meltwater' ? this.reached.levelFor(meltwaterKm3) : sea
+    const waterKm3 = this.reached.volumeAt(level)
     this.seaLevel = waterKm3 > 0 ? level : -Infinity
+    const wet = this.reached.areaAt(level)
     return {
       seaLevel: this.seaLevel,
-      coverage: this.land.areaAt(level) / MARS_AREA_KM2,
+      coverage: wet / MARS_AREA_KM2,
+      cutOff: waterKm3 > 0 ? Math.max(0, this.land.areaAt(level) - wet) / MARS_AREA_KM2 : 0,
       waterKm3,
       evenDepth: (waterKm3 / MARS_AREA_KM2) * 1000,
-      deepest: Math.max(0, this.seaLevel - this.base.min),
+      deepest: waterKm3 > 0 ? Math.max(0, level - this.reached.floorAt(level)) : 0,
       meltwaterKm3,
       iceLeftKm3,
     }
@@ -343,7 +528,25 @@ export class Planet implements HeightField {
 
   /** Height of the drawn surface: land, ice or sea. */
   sample(lon: number, lat: number): number {
-    return Math.max(this.seaLevel, this.ground(lon, lat))
+    return Math.max(this.seaAt(lon, lat), this.ground(lon, lat))
+  }
+
+  /**
+   * How high the sea must be to reach a place. Uses the lowest of the four cells
+   * around it, so that shorelines follow the ground between cells.
+   */
+  reachAt(lon: number, lat: number): number {
+    let lowest = Infinity
+    this.base.blend(lon, lat, (col, row) => {
+      lowest = Math.min(lowest, this.reach[row * this.base.width + col])
+      return 0
+    })
+    return lowest
+  }
+
+  /** Sea level here, or -Infinity where the sea does not reach. */
+  seaAt(lon: number, lat: number): number {
+    return this.reachAt(lon, lat) < this.seaLevel ? this.seaLevel : -Infinity
   }
 
   /** Height of the land, including any ice still on it. */
@@ -387,7 +590,7 @@ export class Planet implements HeightField {
   private applyMelt(melt: number) {
     this.melt = melt
     this.caps.forEach((cap, side) => (this.loss[side] = lossFor(cap, melt)))
-    this.land.copyAreas(this.fixedLand)
+    this.land.copy(this.fixedLand)
     this.caps.forEach(({ heights, thickness, areas }, side) => {
       const loss = this.loss[side]
       for (let i = 0; i < heights.length; i++) {
@@ -395,5 +598,14 @@ export class Planet implements HeightField {
       }
     })
     this.land.finish()
+    this.asked++
+    if (this.solveLater) void this.solveSoon()
+    else this.accept(solve(this.task()))
   }
+}
+
+function cellsBelow(reach: Int16Array, top: number): number[] {
+  const cells: number[] = []
+  for (let i = 0; i < reach.length; i++) if (reach[i] <= top) cells.push(i)
+  return cells
 }
