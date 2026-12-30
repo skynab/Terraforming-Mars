@@ -22,7 +22,9 @@ export interface ChunkView {
 
 /**
  * Chooses the terrain chunks to draw: small ones close to the camera, large
- * ones far away. Writes [west, south, size, level] per chunk; returns the count.
+ * ones far away. Near the poles, where meridians crowd together, chunks stay
+ * wide in longitude so they do not become slivers. Writes
+ * [west, south, width, height] per chunk; returns the count.
  */
 export function selectChunks(view: ChunkView, out: Float32Array): number {
   const { surface, camera, frustum, low, high } = view
@@ -38,9 +40,9 @@ export function selectChunks(view: ChunkView, out: Float32Array): number {
   const sphere = new Sphere()
   let count = 0
 
-  const visit = (west: number, south: number, size: number, level: number) => {
+  const visit = (west: number, south: number, width: number, height: number) => {
     for (let i = 0; i < 9; i++) {
-      place(curve, west + (size * (i % 3)) / 2, south + (size * Math.floor(i / 3)) / 2, 0, points[i])
+      place(curve, west + (width * (i % 3)) / 2, south + (height * Math.floor(i / 3)) / 2, 0, points[i])
     }
     const centre = points[4]
     let chord = 0
@@ -54,19 +56,28 @@ export function selectChunks(view: ChunkView, out: Float32Array): number {
     sphere.radius = chord * (1 + high) + Math.max(high, -low)
     if (!frustum.intersectsSphere(sphere)) return
 
-    const cell = size / CHUNK_CELLS
     const distance = Math.max(1e-4, camera.distanceTo(centre) - sphere.radius)
-    if (cell > view.dataCell && (cell / distance) * view.pixelsPerRadian > view.maxCellPixels) {
-      const half = size / 2
-      visit(west, south, half, level + 1)
-      visit(west + half, south, half, level + 1)
-      visit(west, south + half, half, level + 1)
-      visit(west + half, south + half, half, level + 1)
+    // Longitude is squeezed least along the chunk's edge nearest the equator.
+    const squeeze = Math.cos(Math.max(0, south, -(south + height)) * curve)
+    const tooBig = (cell: number, stretch: number) =>
+      cell > view.dataCell && ((cell * stretch) / distance) * view.pixelsPerRadian > view.maxCellPixels
+    const wide = tooBig(width / CHUNK_CELLS, squeeze)
+    const tall = tooBig(height / CHUNK_CELLS, 1)
+    // Split a long chunk only across its length. That also brings its size and
+    // distance closer to the truth, so the other way may not need splitting.
+    const shape = (width * squeeze) / height
+    const across = wide && (!tall || shape > 0.7) ? 2 : 1
+    const along = tall && (!wide || shape < 1.4) ? 2 : 1
+    if (across * along === 1) {
+      if (count < MAX_CHUNKS) out.set([west, south, width, height], count++ * 4)
       return
     }
-    if (count < MAX_CHUNKS) out.set([west, south, size, level], count++ * 4)
+    const [w, h] = [width / across, height / along]
+    for (let j = 0; j < along; j++) {
+      for (let i = 0; i < across; i++) visit(west + i * w, south + j * h, w, h)
+    }
   }
 
-  for (const [west, south, size] of surface.roots) visit(west, south, size, 0)
+  for (const [west, south, size] of surface.roots) visit(west, south, size, size)
   return count
 }

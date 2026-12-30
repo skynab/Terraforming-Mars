@@ -61,6 +61,20 @@ vec2 texel(ivec2 p) {
   return vec2(h - melted, ice - melted);
 }
 
+// Only the height from texel(), without looking up ice that has not melted.
+float heightTexel(ivec2 p) {
+  ivec2 g = ivec2(uGrid);
+  p = ivec2((p.x + 2 * g.x) % g.x, clamp(p.y, 0, g.y - 1));
+  float h = float(texelFetch(uHeights, p, 0).r);
+  int south = p.y - (g.y - uIceRows);
+  float loss = p.y < uIceRows ? uIceLoss.x : south >= 0 ? uIceLoss.y : 0.0;
+  if (loss > 0.0) {
+    int row = south < 0 ? p.y : uIceRows + south;
+    h -= min(float(texelFetch(uIce, ivec2(p.x, row), 0).r), loss);
+  }
+  return h;
+}
+
 int tileLayer(ivec2 i) {
   return texelFetch(uTileIndex, i / uTileSize, 0).r;
 }
@@ -97,6 +111,16 @@ vec2 groundAt(vec2 ll) {
   return vec2(ground.x + closeUp(ll), ground.y);
 }
 
+// Same as groundAt().x, with less work.
+float heightAt(vec2 ll) {
+  vec2 p = vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uGrid - 0.5;
+  vec2 f = fract(p);
+  ivec2 i = ivec2(floor(p));
+  return mix(
+    mix(heightTexel(i), heightTexel(i + ivec2(1, 0)), f.x),
+    mix(heightTexel(i + ivec2(0, 1)), heightTexel(i + ivec2(1, 1)), f.x), f.y) + closeUp(ll);
+}
+
 ivec2 wrapped(ivec2 p) {
   ivec2 g = ivec2(uGrid);
   return ivec2((p.x + 2 * g.x) % g.x, clamp(p.y, 0, g.y - 1));
@@ -105,6 +129,7 @@ ivec2 wrapped(ivec2 p) {
 // Height of the sea or lake here, or far below the ground where no water reaches.
 // Must match Planet.waterAt().
 float waterAt(vec2 ll) {
+  if (uSea <= -1e5 && !uLakesOn) return -1e5;
   ivec2 i = ivec2(floor(vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uGrid - 0.5));
   ivec2 a = wrapped(i), b = wrapped(i + ivec2(1, 0)), c = wrapped(i + ivec2(0, 1)), d = wrapped(i + 1);
   int lowest = min(
@@ -125,7 +150,7 @@ uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform float uBase;    // underside of a region tile
 in vec3 position; // xy: place in chunk 0..1, z: 1 on the skirt
-in vec4 aChunk;   // west, south, size, level
+in vec4 aChunk;   // west, south, width, height
 out vec2 vPlane;
 out vec3 vPosition;
 out float vWall;
@@ -141,9 +166,9 @@ vec3 place(vec2 p, float h) {
 }
 
 void main() {
-  vPlane = aChunk.xy + position.xy * aChunk.z;
+  vPlane = aChunk.xy + position.xy * aChunk.zw;
   vec2 ll = lonLatOf(vPlane);
-  float h = max(groundAt(ll).x, waterAt(ll)) * uExaggeration / uRadiusM;
+  float h = max(heightAt(ll), waterAt(ll)) * uExaggeration / uRadiusM;
   vWall = 0.0;
   if (position.z > 0.5) {
     if (uRegion > 0.0 && max(abs(vPlane.x), abs(vPlane.y)) > uRegion * 0.99999) {
@@ -152,7 +177,7 @@ void main() {
       vWall = 1.0;
     } else {
       // Skirts hang below chunk edges and hide gaps between detail levels.
-      h -= aChunk.z * 0.02;
+      h -= aChunk.w * 0.02;
     }
   }
   vPosition = place(vPlane, h);
@@ -270,8 +295,8 @@ void main() {
   float d = max(cell, pixel);
   // Away from the equator, a step of longitude covers less ground.
   float dx = uRegion > 0.0 ? d : d / max(cos(vPlane.y), 0.01);
-  float rise = groundAt(lonLatOf(vPlane + vec2(dx, 0.0))).x - groundAt(lonLatOf(vPlane - vec2(dx, 0.0))).x;
-  float climb = groundAt(lonLatOf(vPlane + vec2(0.0, d))).x - groundAt(lonLatOf(vPlane - vec2(0.0, d))).x;
+  float rise = heightAt(lonLatOf(vPlane + vec2(dx, 0.0))) - heightAt(lonLatOf(vPlane - vec2(dx, 0.0)));
+  float climb = heightAt(lonLatOf(vPlane + vec2(0.0, d))) - heightAt(lonLatOf(vPlane - vec2(0.0, d)));
   vec2 slope = vec2(rise, climb) / (2.0 * d * uRadiusM);
 
   // Copy of frameAt() in surface.ts.
@@ -289,7 +314,8 @@ void main() {
   vec3 color = surfaceColor(h);
   if (uColorMode == 1) color = elevationColor(h);
   if (uColorMode == 2) color = temperatureColor(temperature - 273.15);
-  if (uColorMode == 0) {
+  // Skipped where no patch could be warm or low enough, because noise is slow.
+  if (uColorMode == 0 && temperature + 5.5 > uPlants.x && h - 500.0 < uPlants.y) {
     // Ragged edges and patchy greens, so plants do not look painted on.
     float patches = noise(out3 * 60.0) * 0.6 + noise(out3 * 240.0) * 0.4;
     float grows = smoothstep(-1.5, 1.5, temperature + (patches - 0.5) * 8.0 - uPlants.x)

@@ -131,7 +131,7 @@ Phases 1–3 make a usable first release.
 
 ## Risks
 
-- **Slower devices:** detail adjusts automatically, and the first view uses only the small map. Looking straight down at a pole on the globe is the slowest view: about 12 frames per second on Intel HD 630 graphics.
+- **Slower devices:** detail adjusts automatically, and the first view uses only the small map. On Intel HD 630 graphics, close views over the poles run at about 20 frames per second, a little slower than the equator.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
 - **All at once:** meltwater is placed as if all the ice melted in one go. Slow melting, evaporation and soaking into the ground are left out.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.

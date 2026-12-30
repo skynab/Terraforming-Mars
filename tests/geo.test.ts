@@ -149,8 +149,8 @@ it.each([
             if (!hit) continue
             let covering = 0
             for (let i = 0; i < n; i++) {
-              const [w, s, size] = out.subarray(i * 4, i * 4 + 3)
-              if (hit.u >= w && hit.u < w + size && hit.v >= s && hit.v < s + size) covering++
+              const [w, s, width, height] = out.subarray(i * 4, i * 4 + 4)
+              if (hit.u >= w && hit.u < w + width && hit.v >= s && hit.v < s + height) covering++
             }
             expect(covering).toBe(1)
           }
@@ -159,3 +159,40 @@ it.each([
     }
   },
 )
+
+describe('chunks over the poles', () => {
+  const chunksOver = (lat: number, distance: number) => {
+    const surface = planet(1, 0)
+    const { up, north } = frameAt(1, 0, lat * DEG)
+    const target = place(1, 0, lat * DEG, 0)
+    const camera = new PerspectiveCamera(40, 1.5, 0.001, 20)
+    camera.position.copy(target).addScaledVector(up, distance)
+    camera.up.copy(north)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    const out = new Float32Array(MAX_CHUNKS * 4)
+    const n = selectChunks(
+      {
+        surface,
+        camera: camera.position,
+        frustum: new Frustum().setFromProjectionMatrix(
+          new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        ),
+        pixelsPerRadian: 1000,
+        maxCellPixels: 5,
+        dataCell: Math.PI / 9216,
+        low: -0.002,
+        high: 0.002,
+      },
+      out,
+    )
+    return n
+  }
+
+  it.each([0.1, 0.4, 1, 2])('need little more work than the equator from %f radii', (distance) => {
+    const equator = chunksOver(0, distance)
+    for (const lat of [60, 80, 86, 89.5, -89.5]) {
+      expect(chunksOver(lat, distance)).toBeLessThan(equator * 2)
+    }
+  })
+})

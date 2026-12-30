@@ -843,14 +843,17 @@ export class Globe {
     )
     const nearest = new Map<number, number>()
     for (let i = 0; i < this.geometry.instanceCount; i++) {
-      const [west, south, size] = chunks.subarray(i * 4, i * 4 + 3)
-      if (size / CHUNK_CELLS > (1.2 * Math.PI) / map.base.height) continue
-      // Tiles are narrow near the poles, so look more closely there.
-      const { lat } = surface.toLonLat(west + size / 2, south + size / 2)
-      const steps = Math.abs(lat) > 70 * DEG ? 8 : 2
-      for (let k = 0; k < (steps + 1) ** 2; k++) {
-        const u = west + (size * (k % (steps + 1))) / steps
-        const v = south + (size * Math.floor(k / (steps + 1))) / steps
+      const [west, south, width, height] = chunks.subarray(i * 4, i * 4 + 4)
+      if (height / CHUNK_CELLS > (1.2 * Math.PI) / map.base.height) continue
+      // Look often enough to meet every tile. In a region they lie askew, and
+      // are narrow near the poles.
+      const { lat } = surface.toLonLat(west + width / 2, south + height / 2)
+      const askew = Math.abs(lat) > 70 * DEG ? 8 : 2
+      const across = this.region ? askew : Math.max(2, Math.ceil((width * detail.cols) / (2 * Math.PI)))
+      const along = this.region ? askew : 2
+      for (let k = 0; k < (across + 1) * (along + 1); k++) {
+        const u = west + (width * (k % (across + 1))) / across
+        const v = south + (height * Math.floor(k / (across + 1))) / along
         const key = detail.keyAt(surface.toLonLat(u, v))
         const away = Math.hypot(u - middle.u, v - middle.v)
         if (away < (nearest.get(key) ?? Infinity)) nearest.set(key, away)
