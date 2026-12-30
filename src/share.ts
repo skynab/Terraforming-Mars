@@ -2,6 +2,7 @@ import { DEFAULTS, DRY_LEVEL, type Settings } from './Tools.tsx'
 import { DEG } from './globe/geo.ts'
 import type { ColorMode, SavedView } from './globe/globe.ts'
 import type { Material, Strike } from './sim/crater.ts'
+import { MAX_GAS } from './sim/climate.ts'
 import { SOIL_CO2 } from './sim/world.ts'
 
 /** Everything a link restores. */
@@ -38,6 +39,8 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('air', s.pressure, DEFAULTS.pressure)
   add('co2', s.soilCO2, 0)
   add('years', s.years, 0)
+  add('sun', round(s.sunlight, 2), '0')
+  add('gas', s.gas, 0)
   add('plants', round(s.plants, 2), '0')
   add('field', s.field.method, 'none')
   add('nt', s.field.strength, DEFAULTS.field.strength)
@@ -140,6 +143,8 @@ export function decode(text: string): Shared {
       pressure: number('air', DEFAULTS.pressure, 6.1, 3000),
       soilCO2: number('co2', 0, 0, SOIL_CO2),
       years: number('years', 0, 0, 4e9),
+      sunlight: number('sun', 0, 0, 1),
+      gas: number('gas', 0, 0, MAX_GAS),
       plants: number('plants', 0, 0, 1),
       field: {
         method: choice(params.get('field'), METHODS, 'none'),

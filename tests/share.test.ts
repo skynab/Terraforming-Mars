@@ -8,7 +8,7 @@ const plain: Shared = { settings: DEFAULTS, exaggeration: 5, colorMode: 'natural
 const busy: Shared = {
   settings: {
     mode: 'realistic', melt: 0.37, seaLevel: -2510, meltwaterOnly: true, pressure: 640, soilCO2: 7.5,
-    years: 2.1e9, plants: 0.62,
+    years: 2.1e9, sunlight: 0.35, gas: 0.047, plants: 0.62,
     field: { method: 'core', strength: 4500, shieldTesla: 0.4, tilt: 33, toward: -120, flipped: true },
     strikes: [
       { lon: -100.123 * DEG, lat: 45.678 * DEG, size: 21_000, speed: 12_000, angle: 35, from: 225, material: 'iron', melt: 0.25 },
@@ -42,11 +42,13 @@ describe('links', () => {
     expect(encode(busy)).toMatch(/^[\w.,=&-]+$/)
   })
   it('survive nonsense and out-of-range values', () => {
-    const bad = decode('#melt=9&sea=abc&air=-5&nt=1e99&field=zzz&mode=&colors=%00&height=NaN&view=map,x,,1,2&hits=1,2_a,b,c,d,e,f,g,h_,,,,,,,_0,0,9e9,1,1,1e5,7,3&region=1')
+    const bad = decode('#melt=9&sea=abc&air=-5&nt=1e99&sun=7&gas=-2&field=zzz&mode=&colors=%00&height=NaN&view=map,x,,1,2&hits=1,2_a,b,c,d,e,f,g,h_,,,,,,,_0,0,9e9,1,1,1e5,7,3&region=1')
     expect(bad.settings.melt).toBe(1)
     expect(bad.settings.seaLevel).toBe(DEFAULTS.seaLevel)
     expect(bad.settings.pressure).toBe(6.1)
     expect(bad.settings.field.strength).toBe(60_000)
+    expect(bad.settings.sunlight).toBe(1)
+    expect(bad.settings.gas).toBe(0)
     expect(bad.settings.field.method).toBe('none')
     expect(bad.exaggeration).toBe(5)
     expect(bad.view).toBeNull()

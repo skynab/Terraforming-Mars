@@ -43,3 +43,18 @@ export function megatons(joules: number): string {
   if (mt >= 1e6) return `${grouped(mt / 1e6, 1)} million Mt`
   return `${grouped(Number(mt.toPrecision(3)))} Mt`
 }
+
+/** Warming in kelvin, which is the same size of step as a degree Celsius. */
+export const warmer = (kelvin: number) => `+${kelvin.toFixed(1)} °C`
+
+export const pascals = (v: number) => (v === 0 ? 'None' : `${Number(v.toPrecision(2))} Pa`)
+
+export const squareKm = (v: number) =>
+  v >= 1e6 ? `${grouped(v / 1e6, 1)} million km²` : `${grouped(v)} km²`
+
+export function tonnes(kg: number): string {
+  const t = kg / 1000
+  if (t >= 1e9) return `${grouped(t / 1e9, 1)} billion tonnes`
+  if (t >= 1e6) return `${grouped(t / 1e6, 1)} million tonnes`
+  return `${grouped(t)} tonnes`
+}

@@ -28,7 +28,8 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Sea level | Fills terrain below the chosen height. Shows water volume and percent of surface covered. |
 | Vegetation | Grows where temperature, pressure, water and elevation allow. Cosmic radiation is shown but does not limit plants, which tolerate far more than Mars has. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
-| Later ideas | Orbital mirrors, greenhouse gases, dust storms, rivers, colony sites. |
+| Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
+| Later ideas | Dust storms, rivers, colony sites. |
 
 **Two modes:** in *Sandbox*, every slider is independent. In *Realistic*, controls affect each other and are limited by known resources. The climate model is simplified, and the site should say so.
 
@@ -65,6 +66,8 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 | Radiation and air | Exponential between Mars today (0.64 mSv/day) and Earth (0.3 mSv/year) | Both ends are published. The curve between them is our estimate. |
 | Radiation and field | About 9% less with an Earth-like field | Our estimate from standard cosmic ray formulas. |
 | Temperature | 213.5 K + 40 × √(pressure in bar), colder toward the poles and with height | [Zubrin & McKay 1993](https://fermatslibrary.com/s/technological-requirements-for-terraforming-mars) |
+| Orbital mirrors | Extra sunlight S raises the average to 213.5 K × S^0.25 + 20 × (1 + S) × √(pressure in bar), spread over the whole planet | Same paper, equation 1. Mirror weight uses its 4 tonnes per km². The area assumes perfect mirrors facing the Sun, so it is a minimum. |
+| Greenhouse gas | C3F8: 0.56 K at 0.001 Pa, 33.5 K at 1 Pa | [Marinova et al. 2005](https://zenodo.org/record/895737), for today's thin air. The curve between the two points, and using it in thicker air, are our estimates. |
 | CO2 available | About 20 mbar: 6 at the south pole, 14 in soil and rock | Total from [published estimates](https://arxiv.org/abs/2603.00402). The split is approximate. |
 | Plants | At least 100 mbar and a yearly average above −10 °C, with liquid water somewhere | Pressure from a [NASA review](https://ntrs.nasa.gov/citations/20050182975). Temperature is our estimate. |
 

@@ -24,6 +24,7 @@ Then open http://localhost:5173.
 - **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes.
 - **Magnetic field:** restart the core or add an orbital shield, move the magnetic poles, and show the field lines and solar wind.
 - **Air and plants:** change the air pressure and plant cover, and color the map by temperature.
+- **Warming:** add sunlight with orbital mirrors, or an artificial greenhouse gas, and see how much of each it takes.
 - **Meteor strikes:** press *Aim at Mars*, then click. Dragging still moves the map. Enter strikes the center of the view, and Escape stops aiming.
 - **Modes:** *Sandbox* has no limits. *Realistic* uses only the water and CO2 Mars is known to have, and adds a timeline.
 

@@ -3,7 +3,7 @@
  * pressures are in millibar unless a name says otherwise.
  *
  * Temperature formulas: Zubrin & McKay 1993, "Technological Requirements for
- * Terraforming Mars", equations 1-4, for a CO2 atmosphere and today's Sun.
+ * Terraforming Mars", equations 1-4, for a CO2 atmosphere.
  */
 import { MARS_AREA_KM2 } from './planet.ts'
 
@@ -24,9 +24,28 @@ export interface Climate {
   equator: number
 }
 
-export function climateFor(pressure: number): Climate {
+/** Ways to heat the planet from outside or by trapping more heat. */
+export interface Warming {
+  /** Extra sunlight from orbital mirrors, as a share of what Mars gets today. */
+  sunlight: number
+  /** Artificial greenhouse gas (C3F8) in the air: its partial pressure in pascals. */
+  gas: number
+}
+
+/** The published results for C3F8 stop here, in pascals. */
+export const MAX_GAS = 1
+
+/**
+ * Warming by C3F8 in kelvin. Marinova et al. 2005 give 0.56 K at 0.001 Pa and
+ * 33.5 K at 1 Pa for Mars today. Our estimate: a power law through both points,
+ * and the same warming in thicker air.
+ */
+export const gasWarming = (gas: number) => 33.5 * gas ** (Math.log10(33.5 / 0.56) / 3)
+
+export function climateFor(pressure: number, { sunlight, gas }: Warming = { sunlight: 0, gas: 0 }): Climate {
   const bar = pressure / 1000
-  const mean = BLACK_BODY + 40 * Math.sqrt(bar)
+  const sun = 1 + sunlight
+  const mean = BLACK_BODY * sun ** 0.25 + 20 * (1 + sun) * Math.sqrt(bar) + gasWarming(gas)
   return { mean, pole: mean - POLE_GAP / (1 + 5 * bar), equator: 1.1 * mean }
 }
 
@@ -51,6 +70,15 @@ export function waterState(temperature: number, pressure: number): WaterState {
 /** Mass of an atmosphere in kilograms, and the reverse. */
 export const airMass = (pressure: number) => (pressure * 100 * MARS_AREA_KM2 * 1e6) / GRAVITY
 export const pressureOf = (mass: number) => (mass * GRAVITY) / (MARS_AREA_KM2 * 1e6) / 100
+
+/** Mass of C3F8 in the air, in kilograms. Its molecules weigh 188 to CO2's 44. */
+export const gasMass = (gas: number) => airMass(gas / 100) * (188.02 / 44.01)
+
+const MARS_RADIUS_KM = Math.sqrt(MARS_AREA_KM2 / (4 * Math.PI))
+/** Least mirror area in square kilometres: facing the Sun, with nothing lost. */
+export const mirrorArea = (sunlight: number) => sunlight * Math.PI * MARS_RADIUS_KM ** 2
+/** Mirror mass in kilograms, for the 4 tonnes per km² sail in Zubrin & McKay 1993. */
+export const mirrorMass = (sunlight: number) => mirrorArea(sunlight) * 4000
 
 /** Mass of air above each square centimetre of ground, in grams. */
 export const airColumn = (pressure: number) => ((pressure * 100) / GRAVITY) * 0.1

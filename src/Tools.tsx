@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import * as format from './format.ts'
-import { skyColor } from './sim/climate.ts'
+import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor } from './sim/climate.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
@@ -17,6 +17,8 @@ export const DEFAULTS: Settings = {
   pressure: 6.1,
   soilCO2: 0,
   years: 0,
+  sunlight: 0,
+  gas: 0,
   melt: 0,
   seaLevel: DRY_LEVEL,
   meltwaterOnly: false,
@@ -38,6 +40,7 @@ const logScale = (min: number, max: number) => ({
 const FIELD = logScale(10, 60_000)
 const YEARS = logScale(1e6, 4e9)
 const PRESSURE = logScale(6.1, 3000)
+const GAS = logScale(0.001, MAX_GAS)
 const METEOR = logScale(2000, 100_000)
 const tidy = (v: number) => Number(v.toPrecision(2))
 
@@ -331,6 +334,42 @@ export function Tools(props: {
           {realistic
             ? 'Known CO2 on Mars adds up to about 20 mbar. Melting the polar ice releases 6 of them.'
             : 'Yearly averages for CO2 air, from a simplified model.'}
+        </p>
+      </Tool>
+
+      <Tool title="Warming" disabled={disabled}>
+        <Slider
+          label="Sunlight from orbital mirrors"
+          shown={s.sunlight === 0 ? 'None' : `+${Math.round(s.sunlight * 100)}%`}
+          min={0}
+          max={100}
+          value={Math.round(s.sunlight * 100)}
+          onChange={(v) => onChange({ sunlight: v / 100 })}
+        />
+        <Slider
+          label="Greenhouse gas (C3F8)"
+          shown={format.pascals(s.gas)}
+          min={0}
+          max={100}
+          value={GAS.to(s.gas)}
+          onChange={(v) => onChange({ gas: tidy(GAS.from(v)) })}
+        />
+        {w && (
+          <Facts
+            rows={[
+              ['Warming from mirrors', format.warmer(w.warming.mirrors)],
+              ['Warming from gas', format.warmer(w.warming.gas)],
+              ['Average temperature', format.celsius(w.climate.mean)],
+              ['Mirrors needed', format.squareKm(mirrorArea(s.sunlight))],
+              ['Weight of mirrors', format.tonnes(mirrorMass(s.sunlight))],
+              ['Weight of gas', format.tonnes(gasMass(s.gas))],
+            ]}
+          />
+        )}
+        <p className="note">
+          {realistic
+            ? 'Nobody has built anything on this scale. We assume mirrors and gas are kept up for as long as time passes.'
+            : 'Mirrors light the whole planet evenly. The gas is one of the strongest known for warming Mars.'}
         </p>
       </Tool>
 

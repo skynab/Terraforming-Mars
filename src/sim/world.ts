@@ -10,6 +10,7 @@ import {
   temperatureAt,
   waterState,
   type Climate,
+  type Warming,
   type WaterState,
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
@@ -27,7 +28,7 @@ export const PLANT_TEMPERATURE = FREEZING - 10
 
 const SECONDS_PER_YEAR = 3.15576e7
 
-export interface Controls {
+export interface Controls extends Warming {
   /** Realistic links the controls and limits them to what Mars has. */
   mode: 'sandbox' | 'realistic'
   field: MagneticField
@@ -51,6 +52,8 @@ export interface World {
   water: Outcome
   pressure: number
   climate: Climate
+  /** Kelvin added to the average by each warming tool. */
+  warming: { mirrors: number; gas: number }
   /** Air lost to space, in kilograms per second. */
   lossRate: number
   /** Cosmic ray dose at the surface, millisieverts per year. */
@@ -109,7 +112,12 @@ export function simulate(planet: Planet, c: Controls): World {
   const pressure = realistic
     ? pressureAfter(PRESSURE_TODAY + POLAR_CO2 * c.melt + c.soilCO2, lossRate, c.years)
     : c.pressure
-  const climate = climateFor(pressure)
+  const climate = climateFor(pressure, c)
+  const mirrorsOnly = climateFor(pressure, { sunlight: c.sunlight, gas: 0 }).mean
+  const warming = {
+    mirrors: mirrorsOnly - climateFor(pressure).mean,
+    gas: climate.mean - mirrorsOnly,
+  }
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
   planet.setStrikes(c.strikes)
   const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
@@ -151,6 +159,7 @@ export function simulate(planet: Planet, c: Controls): World {
     water,
     pressure,
     climate,
+    warming,
     lossRate,
     dose,
     seaState,

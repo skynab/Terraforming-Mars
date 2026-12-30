@@ -4,7 +4,7 @@ import { Heightmap } from '../src/data/heightmap.ts'
 import { DEG, type LonLat } from '../src/globe/geo.ts'
 import { direction, fieldLine } from '../src/globe/magnetosphere.ts'
 import { PlanetSurface, place } from '../src/globe/surface.ts'
-import { climateFor, cosmicDose, temperatureAt, waterState } from '../src/sim/climate.ts'
+import { climateFor, cosmicDose, gasMass, gasWarming, mirrorArea, mirrorMass, temperatureAt, waterState } from '../src/sim/climate.ts'
 import {
   auroraAngle,
   bubbleRadius,
@@ -34,7 +34,7 @@ const planet = new Planet(
 )
 const run = (change: Partial<Controls> = {}) =>
   simulate(planet, {
-    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
+    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
   })
 
 describe('magnetic poles', () => {
@@ -168,5 +168,38 @@ describe('modes', () => {
       const { coverage } = run({ mode: 'sandbox', melt: 1, plants }).plants
       expect(Math.abs(coverage - land * plants)).toBeLessThan(0.02)
     }
+  })
+})
+
+describe('warming', () => {
+  it('by mirrors matches a hand calculation', () => {
+    // 213.5 × 1.1^0.25 + 20 × 2.1 × √0.0061 = 218.65 + 3.28 = 221.93 K.
+    expect(climateFor(6.1, { sunlight: 0.1, gas: 0 }).mean).toBeCloseTo(221.93, 1)
+  })
+  it('by gas matches both published values', () => {
+    expect(gasWarming(0)).toBe(0)
+    expect(gasWarming(0.001)).toBeCloseTo(0.56, 6)
+    expect(gasWarming(1)).toBeCloseTo(33.5, 6)
+  })
+  it('sizes the mirrors and the gas', () => {
+    // Mars blocks π × 3390² = 36.1 million km² of sunlight.
+    expect(mirrorArea(1) / 1e6).toBeCloseTo(36.1, 0)
+    // One 125 km radius mirror from the paper: 49,087 km², about 200,000 tonnes.
+    expect(mirrorMass(49_087 / mirrorArea(1)) / 1000).toBeCloseTo(196_350, -2)
+    // 1 Pa × 1.449e14 m² / 3.72 × 188 / 44 = 1.66e14 kg.
+    expect(gasMass(1) / 1e14).toBeCloseTo(1.66, 1)
+  })
+  it.each(['sandbox', 'realistic'] as const)('works in %s mode and adds up', (mode) => {
+    const cold = run({ mode })
+    const warm = run({ mode, sunlight: 0.3, gas: 0.2 })
+    expect(warm.warming.mirrors).toBeGreaterThan(0)
+    expect(warm.warming.gas).toBeCloseTo(gasWarming(0.2), 9)
+    expect(warm.climate.mean - cold.climate.mean).toBeCloseTo(warm.warming.mirrors + warm.warming.gas, 9)
+    // Only temperature changes: not air, water, radiation or loss.
+    expect(warm.pressure).toBe(cold.pressure)
+    expect(warm.water).toEqual(cold.water)
+    expect(warm.lossRate).toBe(cold.lossRate)
+    expect(warm.dose).toBe(cold.dose)
+    expect(cold.warming).toEqual({ mirrors: 0, gas: 0 })
   })
 })
