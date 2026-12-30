@@ -48,7 +48,7 @@ it('finds the lowest pass to every cell, before and after ice melts', () => {
     const melted = data.slice()
     melted.set(heights.subarray(0, W * ROWS))
     melted.set(heights.subarray(W * ROWS), W * (H - ROWS))
-    const solved = solve({ data, width: W, from: [first], unmelted: null, bands: { rows: ROWS, heights, changed } })
+    const solved = solve({ data, width: W, from: [first], unmelted: null, bands: { rows: ROWS, heights, changed }, water: null })
     expect([...solved.unmelted]).toEqual(slowly(data, [first]))
     expect([...solved.reach]).toEqual(slowly(melted, [first]))
     const middle = [...data.keys()].slice(W * ROWS, W * (H - ROWS))

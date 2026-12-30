@@ -25,7 +25,7 @@ it('matches the exact volume on a planet with a simple shape', () => {
   }
 })
 
-describe('Mars', () => {
+describe('Mars', { timeout: 30_000 }, () => {
   let mars: Planet
   let coarse: Planet
   beforeAll(async () => {
@@ -41,7 +41,7 @@ describe('Mars', () => {
   })
 
   /** Water volume and coverage from evenly spread sample points, not map cells. */
-  const survey = (planet: Planet, level = (lon: number, lat: number) => planet.seaAt(lon, lat)) => {
+  const survey = (planet: Planet, level = (lon: number, lat: number) => planet.waterAt(lon, lat)) => {
     const N = 400_000
     let depth = 0
     let wet = 0
@@ -115,6 +115,26 @@ describe('Mars', () => {
       const volume = (left / N / 1000) * MARS_AREA_KM2 * (band / 2)
       expect(Math.abs(volume - 2_421_000 * (1 - melt))).toBeLessThan(2_421_000 * 0.01)
     }
+  })
+
+  it('gathers southern meltwater in lakes, and keeps the lakes off a chosen sea level', () => {
+    for (const melt of [0.002, 0.3, 1]) {
+      const out = mars.apply({ melt, sea: 'meltwater' })
+      // The south holds 1.6 of the 2.421 million km³ of ice.
+      within(out.lakesKm3, 1_600_000 * melt * 0.917, 0.005)
+      within(out.waterKm3, out.meltwaterKm3, 1e-6)
+      const check = survey(mars)
+      if (melt < 0.3) continue
+      within(check.volume, out.waterKm3, 0.03)
+      within(check.coverage, out.coverage, 0.03)
+    }
+    // With all the ice gone, Hellas holds a lake far below the northern sea.
+    const hellas = mars.waterAt(62 * DEG, -33 * DEG)
+    expect(hellas).toBeGreaterThan(-7000)
+    expect(hellas).toBeLessThan(mars.seaLevel)
+    const chosen = mars.apply({ melt: 1, sea: -4600 })
+    expect(chosen).toMatchObject({ lakesKm3: 0, largestLake: null })
+    expect(mars.waterAt(62 * DEG, -33 * DEG)).toBe(-Infinity)
   })
 
   it('is dry at the lowest slider position, and starts to fill soon after', () => {

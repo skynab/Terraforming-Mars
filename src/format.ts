@@ -58,3 +58,7 @@ export function tonnes(kg: number): string {
   if (t >= 1e6) return `${grouped(t / 1e6, 1)} million tonnes`
   return `${grouped(t)} tonnes`
 }
+
+/** A rough place, such as 33° S, 62° E. */
+export const place = (lat: number, lon: number) =>
+  `${Math.abs(lat).toFixed(0)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(0)}° ${lon >= 0 ? 'E' : 'W'}`

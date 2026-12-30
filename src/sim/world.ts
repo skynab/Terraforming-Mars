@@ -60,6 +60,8 @@ export interface World {
   dose: number
   /** State of most of the sea, or null when there is none. */
   seaState: WaterState | null
+  /** Share of the lake area that is liquid, 0 to 1. */
+  liquidLakes: number
   /** Whether cold water is drawn as ice. */
   freezes: boolean
   plants: {
@@ -81,7 +83,7 @@ const SPOTS = Array.from({ length: 12_000 }, (_, i, n = 12_000) => ({
 
 const spotCache = new WeakMap<
   Planet,
-  { melt: number; version: number; reachVersion: number; ground: Float32Array; ice: Float32Array; reach: Float32Array }
+  { melt: number; version: number; reachVersion: number; ground: Float32Array; ice: Float32Array; reach: Float32Array; lake: Float32Array }
 >()
 
 function spotsOf(planet: Planet, melt: number) {
@@ -94,6 +96,7 @@ function spotsOf(planet: Planet, melt: number) {
     ground: Float32Array.from(SPOTS, (s) => planet.ground(s.lon, s.lat)),
     ice: Float32Array.from(SPOTS, (s) => planet.iceLeft(s.lon, s.lat)),
     reach: Float32Array.from(SPOTS, (s) => planet.reachAt(s.lon, s.lat)),
+    lake: Float32Array.from(SPOTS, (s) => planet.lakeAt(s.lon, s.lat)),
   }
   spotCache.set(planet, fresh)
   return fresh
@@ -123,16 +126,24 @@ export function simulate(planet: Planet, c: Controls): World {
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
   planet.setStrikes(c.strikes)
   const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
-  const { ground, ice, reach } = spotsOf(planet, c.melt)
+  const { ground, ice, reach, lake } = spotsOf(planet, c.melt)
 
   const states = { frozen: 0, liquid: 0, boiling: 0 }
   const land: number[] = []
+  const lakeStates = { ...states }
+  const stateAt = (lat: number, level: number) =>
+    waterState(temperatureAt(climate, lat, level), pressureAt(pressure, level))
   SPOTS.forEach(({ lat }, i) => {
-    if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) {
-      const t = temperatureAt(climate, lat, water.seaLevel)
-      states[waterState(t, pressureAt(pressure, water.seaLevel))]++
-    } else if (ice[i] < 5) land.push(i)
+    if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) states[stateAt(lat, water.seaLevel)]++
+    else if (planet.lakesOn && ground[i] < lake[i]) lakeStates[stateAt(lat, lake[i])]++
+    else if (ice[i] < 5) land.push(i)
   })
+  // Lakes too small to hold one of the places are judged by the largest.
+  let inLakes = lakeStates.frozen + lakeStates.liquid + lakeStates.boiling
+  if (inLakes === 0 && water.largestLake) {
+    inLakes = 1
+    lakeStates[stateAt(water.largestLake.lat, water.largestLake.level)]++
+  }
   const wet = states.frozen + states.liquid + states.boiling
   const seaState =
     wet === 0
@@ -147,7 +158,7 @@ export function simulate(planet: Planet, c: Controls): World {
     maxHeight = pressure > 0 ? SCALE_HEIGHT * Math.log(pressure / PLANT_PRESSURE) : -Infinity
     if (!land.some((i) => warmth(i) > PLANT_TEMPERATURE)) missing.push('warmth')
     if (!land.some((i) => ground[i] < maxHeight)) missing.push('air pressure')
-    if (states.liquid === 0) missing.push('liquid water')
+    if (states.liquid + lakeStates.liquid === 0) missing.push('liquid water')
     if (missing.length) minTemperature = Infinity
   } else {
     // Fill the warmest, lowest land first until the chosen share is covered.
@@ -165,6 +176,7 @@ export function simulate(planet: Planet, c: Controls): World {
     lossRate,
     dose,
     seaState,
+    liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     freezes: realistic,
     plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing },
   }

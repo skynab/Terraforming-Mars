@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import * as format from './format.ts'
+import { DEG } from './globe/geo.ts'
 import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor } from './sim/climate.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
+import type { LakeInfo } from './sim/planet.ts'
 import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
 
 /** Lowest sea slider position, just below where the sea starts to fill. */
@@ -113,6 +115,12 @@ const CLEAR_CRATER = 20_000
 
 const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
 
+const lakeRows = (km3: number, lake: LakeInfo, liquid: number): [string, string][] => [
+  ['Water in lakes', format.cubicKm(km3)],
+  ['Largest lake', format.place(lake.lat / DEG, lake.lon / DEG)],
+  ['Lake area that is liquid', format.percent(liquid)],
+]
+
 export function Tools(props: {
   settings: Settings
   world: World | null
@@ -175,7 +183,8 @@ export function Tools(props: {
             rows={[
               ['Mars under water', format.percent(w.water.coverage)],
               ['Dry basins below sea level', format.percent(w.water.cutOff)],
-              ['Water in the sea', format.cubicKm(w.water.waterKm3)],
+              ['Water in the sea', format.cubicKm(w.water.waterKm3 - w.water.lakesKm3)],
+              ...(w.water.largestLake ? lakeRows(w.water.lakesKm3, w.water.largestLake, w.liquidLakes) : []),
               ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
               ['Deepest point', format.metres(w.water.deepest)],
               [realistic ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
@@ -183,8 +192,9 @@ export function Tools(props: {
           />
         )}
         <p className="note">
-          The sea starts near the north pole and spreads only where water can flow. Ice depth is estimated from the
-          terrain.
+          The sea starts near the north pole and spreads only where water can flow.
+          {(realistic || s.meltwaterOnly) && ' Water from the southern ice runs downhill into lakes.'} Ice depth is
+          estimated from the terrain.
         </p>
       </Tool>
 

@@ -124,19 +124,32 @@ describe('strikes', () => {
     const c = craterFor(late)
     expect(Math.abs(around(dry, late, 0.4, 180) - (c.rim - c.depth))).toBeLessThan(100)
   })
+  it('blast southern ice into water that pools nearby', () => {
+    // Low in the north and high in the south, like Mars.
+    const [W, H] = [1440, 720]
+    const heights = Int16Array.from({ length: W * H }, (_, i) => (i < (W * H) / 2 ? 1000 : 3000))
+    const p = new Planet(new Heightmap(heights, W, H), new Int16Array(W * 80 * 2).fill(1000))
+    p.setStrikes([hit(0, -85, { size: 40_000 })])
+    const { lakesKm3, meltwaterKm3, largestLake } = p.apply({ melt: 0, sea: 'meltwater' })
+    expect(lakesKm3).toBeGreaterThan(0)
+    expect(lakesKm3).toBeCloseTo(meltwaterKm3, 3)
+    expect(largestLake!.lat / DEG).toBeLessThan(-80)
+    p.setStrikes([])
+    expect(p.apply({ melt: 0, sea: 'meltwater' })).toMatchObject({ lakesKm3: 0, waterKm3: 0 })
+  })
   it('stay dry behind their rims until the sea rises over them', () => {
     const p = flat(0, 100)
     const s = hit(0, 0, { size: 60_000 })
     p.setStrikes([s])
     const low = p.apply({ melt: 0, sea: 101 })
     expect(p.ground(0, 0)).toBeLessThan(-1000)
-    expect(p.seaAt(0, 0)).toBe(-Infinity)
-    expect(p.seaAt(2, 0.5)).toBe(101)
+    expect(p.waterAt(0, 0)).toBe(-Infinity)
+    expect(p.waterAt(2, 0.5)).toBe(101)
     expect(low.cutOff).toBeGreaterThan(0)
     const sea = Math.ceil(p.reachAt(0, 0)) + 1
     expect(sea).toBeGreaterThan(110)
     const { waterKm3, cutOff } = p.apply({ melt: 0, sea })
-    expect(p.seaAt(0, 0)).toBe(sea)
+    expect(p.waterAt(0, 0)).toBe(sea)
     expect(cutOff).toBeCloseTo(0, 6)
     let km3 = 0
     const { width, height, data } = p.base
@@ -159,7 +172,7 @@ it('work out the water in the background and end up the same', async () => {
   later.setStrikes(strikes.slice(0, 1))
   // New holes start out dry, and a second strike before the answer is not lost.
   later.apply({ melt: 0, sea: 5000 })
-  expect(later.seaAt(20 * DEG, 10 * DEG)).toBe(-Infinity)
+  expect(later.waterAt(20 * DEG, 10 * DEG)).toBe(-Infinity)
   later.setStrikes(strikes)
   later.apply({ melt: 0, sea: 50 })
   await done

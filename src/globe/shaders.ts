@@ -17,6 +17,8 @@ uniform int uIceRows;
 uniform vec2 uIceLoss;   // metres melted off the northern and southern caps
 uniform float uSea;      // sea level in metres
 uniform isampler2D uReach; // how high the sea must be to reach each cell
+uniform isampler2D uLakes; // height of the lake on each cell, or -32768
+uniform bool uLakesOn;
 uniform bool uDetail;    // whether any close-up tiles are loaded
 uniform vec2 uTileGrid;  // size of the whole close-up grid
 uniform int uTileSize;
@@ -95,19 +97,25 @@ vec2 groundAt(vec2 ll) {
   return vec2(ground.x + closeUp(ll), ground.y);
 }
 
-int reachTexel(ivec2 p) {
+ivec2 wrapped(ivec2 p) {
   ivec2 g = ivec2(uGrid);
-  return texelFetch(uReach, ivec2((p.x + 2 * g.x) % g.x, clamp(p.y, 0, g.y - 1)), 0).r;
+  return ivec2((p.x + 2 * g.x) % g.x, clamp(p.y, 0, g.y - 1));
 }
 
-// Sea level here, or far below the ground where the sea does not reach.
-// Must match Planet.seaAt().
-float seaAt(vec2 ll) {
+// Height of the sea or lake here, or far below the ground where no water reaches.
+// Must match Planet.waterAt().
+float waterAt(vec2 ll) {
   ivec2 i = ivec2(floor(vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uGrid - 0.5));
+  ivec2 a = wrapped(i), b = wrapped(i + ivec2(1, 0)), c = wrapped(i + ivec2(0, 1)), d = wrapped(i + 1);
   int lowest = min(
-    min(reachTexel(i), reachTexel(i + ivec2(1, 0))),
-    min(reachTexel(i + ivec2(0, 1)), reachTexel(i + ivec2(1, 1))));
-  return float(lowest) < uSea ? uSea : -1e5;
+    min(texelFetch(uReach, a, 0).r, texelFetch(uReach, b, 0).r),
+    min(texelFetch(uReach, c, 0).r, texelFetch(uReach, d, 0).r));
+  if (float(lowest) < uSea) return uSea;
+  if (!uLakesOn) return -1e5;
+  int lake = max(
+    max(texelFetch(uLakes, a, 0).r, texelFetch(uLakes, b, 0).r),
+    max(texelFetch(uLakes, c, 0).r, texelFetch(uLakes, d, 0).r));
+  return lake == -32768 ? -1e5 : float(lake);
 }
 `
 
@@ -135,7 +143,7 @@ vec3 place(vec2 p, float h) {
 void main() {
   vPlane = aChunk.xy + position.xy * aChunk.z;
   vec2 ll = lonLatOf(vPlane);
-  float h = max(groundAt(ll).x, seaAt(ll)) * uExaggeration / uRadiusM;
+  float h = max(groundAt(ll).x, waterAt(ll)) * uExaggeration / uRadiusM;
   vWall = 0.0;
   if (position.z > 0.5) {
     if (uRegion > 0.0 && max(abs(vPlane.x), abs(vPlane.y)) > uRegion * 0.99999) {
@@ -244,7 +252,7 @@ void main() {
     vec3 side = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     // Cut through a region: water over ice over rock.
     vec2 edge = groundAt(lonLatOf(vPlane));
-    float sea = seaAt(lonLatOf(vPlane));
+    float sea = waterAt(lonLatOf(vPlane));
     float level = vPosition.z * uRadiusM / uExaggeration;
     vec3 layer = level > edge.x ? waterColor(edge.x < sea ? sea - level : 0.0)
       : level > edge.x - edge.y ? ICE * 0.8 : vec3(0.36, 0.22, 0.16);
@@ -254,7 +262,7 @@ void main() {
   vec2 ll = lonLatOf(vPlane);
   vec2 ground = groundAt(ll);
   float h = ground.x;
-  float sea = seaAt(ll);
+  float sea = waterAt(ll);
   // Measure slope over at least one data cell, and at least one screen pixel.
   float pixel = fwidth(vPlane.y);
   float cell = PI / uGrid.y;

@@ -101,6 +101,21 @@ The sea starts in the lowlands around the north polar cap, where that ice would 
 - **Limits:** passes narrower than a map cell (4.6 km) can be missed. While a newly joined basin fills, it is drawn already full.
 - **Speed:** the full calculation takes about a second, so it runs in the background after a strike or when ice melts. The water settles a moment later.
 
+## Lakes
+
+When only water from the ice is used, southern meltwater is followed downhill instead of being added to the northern sea. Each patch of southern ice sends its water down the steepest way. The water fills each hollow to its lowest outlet, spills into the next, and joins the sea only if it gets that far. Lakes that rise to meet each other become one.
+
+| With all the southern ice melted | Water |
+|---|---|
+| Around the south pole, at about 63° S, 156° W | 753,000 km³ |
+| Hellas | 544,000 km³ |
+| Around 60° S, 134° E | 122,000 km³ |
+| Reaching the northern sea | None |
+
+- **Argyre** holds a lake at partial melts (82,000 km³ at 60%) but not at full melt, probably because the ground uncovered by the ice leads the water elsewhere.
+- **Least certain part:** the ground under the southern ice is our estimate, and it decides which way the water runs.
+- **Chosen sea level:** in Sandbox, setting the sea level by hand shows only the sea, without lakes.
+
 ## Phases
 
 1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
@@ -118,6 +133,6 @@ Phases 1–3 make a usable first release.
 
 - **Slower devices:** detail adjusts automatically, and the first view uses only the small map. Looking straight down at a pole on the globe is the slowest view: about 12 frames per second on Intel HD 630 graphics.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
-- **One sea:** all water is treated as one sea that starts in the north. Lakes in cut-off basins are not modeled, so water from the southern ice also ends up in the northern sea.
+- **All at once:** meltwater is placed as if all the ice melted in one go. Slow melting, evaporation and soaking into the ground are left out.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.
 - **Data terms:** USGS lists use constraints as "None", but no explicit license was found. Check its policy before launch and keep the credit on the page.

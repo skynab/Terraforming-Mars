@@ -142,7 +142,7 @@ export class Globe {
       return (globe.map?.max ?? 0) + (globe.detail ? DETAIL_ROOM : 0)
     },
     sample: (lon: number, lat: number) =>
-      Math.max(globe.map?.seaAt(lon, lat) ?? 0, globe.groundAt(lon, lat)),
+      Math.max(globe.map?.waterAt(lon, lat) ?? 0, globe.groundAt(lon, lat)),
   }))(this)
   private readonly whole = new PlanetSurface()
   private region: RegionSurface | null = null
@@ -203,6 +203,8 @@ export class Globe {
         uIceLoss: { value: new Vector2() },
         uSea: { value: DRY },
         uReach: { value: null },
+        uLakes: { value: null },
+        uLakesOn: { value: false },
         uDetail: { value: false },
         uTileGrid: { value: new Vector2(1, 1) },
         uTileSize: { value: 1 },
@@ -279,10 +281,12 @@ export class Globe {
     u.uHeights.value?.dispose()
     u.uIce.value?.dispose()
     u.uReach.value?.dispose()
+    u.uLakes.value?.dispose()
     const { data, width, height } = planet.base
     u.uHeights.value = gridTexture(data, width, height)
     u.uIce.value = gridTexture(planet.ice, width, planet.iceRows * 2)
     u.uReach.value = gridTexture(planet.reach, width, height)
+    u.uLakes.value = gridTexture(planet.lakes, width, height)
     u.uIceRows.value = planet.iceRows
     u.uGrid.value.set(width, height)
     this.map = planet
@@ -385,7 +389,9 @@ export class Globe {
     if (this.reachVersion !== this.map.reachVersion) {
       this.reachVersion = this.map.reachVersion
       u.uReach.value.needsUpdate = true
+      u.uLakes.value.needsUpdate = true
     }
+    u.uLakesOn.value = this.map.lakesOn
     u.uIceLoss.value.fromArray(this.map.loss)
     u.uSea.value = Math.max(DRY, this.map.seaLevel)
     this.invalidate()
@@ -651,6 +657,7 @@ export class Globe {
     this.material.uniforms.uHeights.value?.dispose()
     this.material.uniforms.uIce.value?.dispose()
     this.material.uniforms.uReach.value?.dispose()
+    this.material.uniforms.uLakes.value?.dispose()
     this.detail?.dispose()
     this.noTiles.index.dispose()
     this.noTiles.tiles.dispose()
@@ -871,7 +878,7 @@ export class Globe {
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
         elevation: this.groundAt(hit.lon, hit.lat),
-        depth: Math.max(0, map.seaAt(hit.lon, hit.lat) - this.groundAt(hit.lon, hit.lat)),
+        depth: Math.max(0, map.waterAt(hit.lon, hit.lat) - this.groundAt(hit.lon, hit.lat)),
         ice: map.iceLeft(hit.lon, hit.lat),
       },
     )

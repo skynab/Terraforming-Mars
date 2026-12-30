@@ -40,6 +40,7 @@ export async function loadPlanet(base: string, entry: HeightmapEntry): Promise<P
     from: [cellAt(NORTH_BASIN, width, height)],
     unmelted: null,
     bands: { rows: 0, heights: new Int16Array(0), changed: new Int32Array(0) },
+    water: null,
   }).catch(() => null)
   const planet = new Planet(heights, thickness, NORTH_BASIN, solved?.unmelted)
   if (solved) planet.solveLater = inBackground

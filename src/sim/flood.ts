@@ -1,4 +1,6 @@
 import type { LonLat } from '../globe/geo.ts'
+import { Hypsometry } from './hypsometry.ts'
+import { fillLakes, type Lake, type Pour } from './lakes.ts'
 
 /**
  * Where the sea starts: the lowlands around the north polar cap, which is where
@@ -34,6 +36,24 @@ export interface Task extends Spread {
   /** How high the sea must rise to reach each cell with no ice melted, if known. */
   unmelted: Int16Array | null
   bands: Bands
+  water: Meltwater | null
+}
+
+/** Water from the ice, in km³. */
+export interface Meltwater {
+  /** From the northern ice, which drains straight into the sea. */
+  north: number
+  /** From the southern ice, wherever `bands` is lower than the main map. */
+  south: number
+  /** Southern ice turned to water by meteors. */
+  blasted: Pour[]
+  /** Ground the sea reaches below this height counts as sea even when it is empty. */
+  firstSea: number
+  /** Area of a cell in each row, in km². */
+  areas: Float64Array
+  /** Range of heights on the map. */
+  lowest: number
+  highest: number
 }
 
 export interface Solved {
@@ -42,6 +62,20 @@ export interface Solved {
   reach: Int16Array
   /** Cells outside the bands that the sea reaches sooner because of the melting. */
   sooner: Int32Array
+  lakes: {
+    /** Cells under lakes, and the height of the surface there in whole metres. */
+    cells: Int32Array
+    levels: Int16Array
+    totals: {
+      km3: number
+      areaKm2: number
+      /** Area of lake beds that lie below sea level. */
+      belowSeaKm2: number
+      deepest: number
+      toSeaKm3: number
+      largest: Omit<Lake, 'cells'> | null
+    } | null
+  }
 }
 
 /**
@@ -51,7 +85,70 @@ export interface Solved {
  */
 export function solve(task: Task): Solved {
   const unmelted = task.unmelted ?? spread(task)
-  return { unmelted, ...melt(task.data, task.width, unmelted, task.bands) }
+  const melted = melt(task.data, task.width, unmelted, task.bands)
+  return { unmelted, ...melted, lakes: southernLakes(task, melted.reach) }
+}
+
+/** Where the southern meltwater goes. */
+function southernLakes({ data, width, bands, water }: Task, reach: Int16Array): Solved['lakes'] {
+  if (!water || water.south + water.blasted.length === 0) {
+    return { cells: new Int32Array(0), levels: new Int16Array(0), totals: null }
+  }
+  const { areas, north, south, blasted, firstSea } = water
+  const height = data.length / width
+  const half = bands.rows * width
+  const skip = data.length - 2 * half
+  const ground = data.slice()
+  ground.set(bands.heights.subarray(0, half))
+  ground.set(bands.heights.subarray(half), data.length - half)
+
+  const pours: Pour[] = []
+  let sum = 0
+  for (const b of bands.changed) {
+    if (b < half) continue
+    const cell = b + skip
+    // Heights are whole metres, so a little melting may not show in them.
+    const km3 = Math.max(0.01, data[cell] - ground[cell]) * areas[Math.floor(cell / width)]
+    pours.push({ cell, km3 })
+    sum += km3
+  }
+  for (const p of pours) p.km3 *= south / sum
+  pours.push(...blasted)
+
+  const table = new Hypsometry(water.lowest, water.highest)
+  table.clear()
+  for (let row = 0; row < height; row++) table.addReached(ground, reach, row * width, (row + 1) * width, areas[row])
+  table.finish()
+  // Water that runs into the sea raises it, and it may then swallow lakes nearby.
+  let level = 0
+  let toSea = 0
+  let result = { lakes: [] as Lake[], toSeaKm3: 0 }
+  for (let round = 0; round < 4; round++) {
+    level = north + toSea > 0 ? table.levelFor(north + toSea) : -Infinity
+    const top = Math.max(level, firstSea)
+    result = fillLakes(ground, width, (row) => areas[row], pours, (cell) => reach[cell] < top)
+    if (Math.abs(result.toSeaKm3 - toSea) < 1) break
+    toSea = result.toSeaKm3
+  }
+
+  const { lakes, toSeaKm3 } = result
+  const count = lakes.reduce((n, lake) => n + lake.cells.length, 0)
+  const cells = new Int32Array(count)
+  const levels = new Int16Array(count)
+  const totals = { km3: 0, areaKm2: 0, belowSeaKm2: 0, deepest: 0, toSeaKm3, largest: null as Omit<Lake, 'cells'> | null }
+  let n = 0
+  for (const { cells: under, ...lake } of lakes) {
+    totals.km3 += lake.km3
+    totals.areaKm2 += lake.areaKm2
+    totals.deepest = Math.max(totals.deepest, lake.level - ground[lake.bottom])
+    if (lake.km3 > (totals.largest?.km3 ?? 0)) totals.largest = lake
+    for (const cell of under) {
+      if (ground[cell] < level) totals.belowSeaKm2 += areas[Math.floor(cell / width)]
+      cells[n] = cell
+      levels[n++] = Math.round(lake.level)
+    }
+  }
+  return { cells, levels, totals }
 }
 
 /** Solves the unmelted map, visiting cells from the lowest pass upward. */
