@@ -33,3 +33,13 @@ export const lossRate = (kgPerSecond: number) => {
   const g = kgPerSecond * 1000
   return `${grouped(g, g < 10 ? 1 : 0)} g/s`
 }
+
+export const km = (m: number) => `${grouped(m / 1000, m < 10_000 ? 1 : 0)} km`
+
+/** Energy as megatons of TNT. */
+export function megatons(joules: number): string {
+  const mt = joules / 4.184e15
+  if (mt >= 1e9) return `${grouped(mt / 1e9, 1)} billion Mt`
+  if (mt >= 1e6) return `${grouped(mt / 1e6, 1)} million Mt`
+  return `${grouped(Number(mt.toPrecision(3)))} Mt`
+}

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULTS, Tools, toControls, type Settings } from './Tools.tsx'
+import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls, type Settings } from './Tools.tsx'
 import { degrees, metres } from './format.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
 import { ELEVATION_STOPS, TEMPERATURE_STOPS } from './globe/shaders.ts'
 import { LANDMARKS } from './landmarks.ts'
+import { craterFor } from './sim/crater.ts'
 import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
 import type { Planet } from './sim/planet.ts'
 import { simulate, type World } from './sim/world.ts'
@@ -33,12 +34,13 @@ export function App() {
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState('')
   const [reading, setReading] = useState<Reading | null>(null)
-  const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, region: null })
+  const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, aiming: false, region: null })
   const [exaggeration, setExaggeration] = useState(5)
   const [colorMode, setColorMode] = useState<ColorMode>('natural')
   const [showField, setShowField] = useState(false)
   const [planet, setPlanet] = useState<Planet | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
+  const [impact, setImpact] = useState(DEFAULT_IMPACT)
   const [world, setWorld] = useState<World | null>(null)
 
   useEffect(() => {
@@ -88,11 +90,23 @@ export function App() {
   useEffect(() => globe.current?.setShowField(showField), [showField])
 
   useEffect(() => {
-    if (!view.selecting) return
-    const cancel = (e: KeyboardEvent) => e.key === 'Escape' && globe.current?.setSelecting(false)
+    const g = globe.current
+    if (!g) return
+    g.setAimRadius(craterFor(impact).diameter / 2)
+    g.onStrike = (at) =>
+      setSettings((s) => ({ ...s, strikes: [...s.strikes, { ...impact, ...at, melt: s.melt }] }))
+  }, [impact])
+
+  useEffect(() => {
+    if (!view.selecting && !view.aiming) return
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      globe.current?.setSelecting(false)
+      globe.current?.setAiming(false)
+    }
     addEventListener('keydown', cancel)
     return () => removeEventListener('keydown', cancel)
-  }, [view.selecting])
+  }, [view.selecting, view.aiming])
 
   const views = [
     { kind: 'globe', label: 'Globe', open: () => globe.current?.showPlanet(false) },
@@ -105,7 +119,7 @@ export function App() {
   return (
     <>
       <canvas
-        className={view.selecting ? 'selecting' : ''}
+        className={view.selecting || view.aiming ? 'selecting' : ''}
         ref={canvas}
         tabIndex={0}
         aria-label="3D map of Mars. Arrow keys move, plus and minus zoom."
@@ -183,6 +197,10 @@ export function App() {
           world={world}
           disabled={!loaded}
           showField={showField}
+          impact={impact}
+          aiming={view.aiming}
+          onImpact={setImpact}
+          onAim={(on) => globe.current?.setAiming(on)}
           onChange={(change) => setSettings((s) => ({ ...s, ...change }))}
           onShowField={setShowField}
         />
@@ -233,6 +251,8 @@ export function App() {
             'Loading Mars…'
           ) : view.selecting ? (
             'Press at the center of an area and drag outward'
+          ) : view.aiming && !reading ? (
+            'Click to strike, or press Enter to hit the center of the view'
           ) : reading ? (
             <>
               <strong>{metres(reading.elevation)}</strong>

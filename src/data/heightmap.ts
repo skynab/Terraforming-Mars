@@ -21,17 +21,22 @@ export class Heightmap implements HeightField {
   readonly data: Int16Array
   readonly width: number
   readonly height: number
-  readonly min: number
-  readonly max: number
+  min = 0
+  max = 0
 
   constructor(data: Int16Array, width: number, height: number) {
     if (data.length !== width * height) throw new Error('Heightmap size mismatch')
     this.data = data
     this.width = width
     this.height = height
+    this.measure()
+  }
+
+  /** Call after changing the data. */
+  measure() {
     let min = Infinity
     let max = -Infinity
-    for (const v of data) {
+    for (const v of this.data) {
       if (v < min) min = v
       if (v > max) max = v
     }

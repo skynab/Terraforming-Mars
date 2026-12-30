@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import * as format from './format.ts'
 import { skyColor } from './sim/climate.ts'
+import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
 
@@ -20,7 +21,10 @@ export const DEFAULTS: Settings = {
   seaLevel: DRY_LEVEL,
   meltwaterOnly: false,
   plants: 0,
+  strikes: [],
 }
+
+export const DEFAULT_IMPACT: Impact = { material: 'rock', size: 10_000, speed: 10_000, angle: 45, from: 270 }
 
 export function toControls({ seaLevel, meltwaterOnly, ...rest }: Settings): Controls {
   return { ...rest, sea: meltwaterOnly ? 'meltwater' : seaLevel }
@@ -34,6 +38,7 @@ const logScale = (min: number, max: number) => ({
 const FIELD = logScale(10, 60_000)
 const YEARS = logScale(1e6, 4e9)
 const PRESSURE = logScale(6.1, 3000)
+const METEOR = logScale(2000, 100_000)
 const tidy = (v: number) => Number(v.toPrecision(2))
 
 function Slider(props: {
@@ -94,6 +99,15 @@ const METHODS: [MagneticField['method'], string][] = [
   ['shield', 'Orbital shield'],
 ]
 
+const MATERIALS: [Material, string][] = [
+  ['ice', 'Ice (comet)'],
+  ['rock', 'Rock'],
+  ['iron', 'Iron'],
+]
+const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
+/** Craters narrower than this cover only a few cells of the elevation map. */
+const CLEAR_CRATER = 20_000
+
 const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
 
 export function Tools(props: {
@@ -101,10 +115,16 @@ export function Tools(props: {
   world: World | null
   disabled: boolean
   showField: boolean
+  impact: Impact
+  aiming: boolean
+  onImpact: (impact: Impact) => void
+  onAim: (on: boolean) => void
   onChange: (change: Partial<Settings>) => void
   onShowField: (on: boolean) => void
 }) {
-  const { settings: s, world: w, disabled, onChange } = props
+  const { settings: s, world: w, disabled, onChange, impact } = props
+  const setImpact = (change: Partial<Impact>) => props.onImpact({ ...impact, ...change })
+  const crater = craterFor(impact)
   const { field } = s
   const setField = (change: Partial<MagneticField>) => onChange({ field: { ...field, ...change } })
   const realistic = s.mode === 'realistic'
@@ -330,6 +350,83 @@ export function Tools(props: {
             : w && w.plants.missing.length > 0
               ? `Nothing can grow yet. Missing: ${w.plants.missing.join(', ')}.`
               : 'Plants grow wherever it is warm enough and the air is thick enough.'}
+        </p>
+      </Tool>
+
+      <Tool title="Meteor strikes" disabled={disabled}>
+        <button aria-pressed={props.aiming} onClick={() => props.onAim(!props.aiming)}>
+          {props.aiming ? 'Stop aiming' : 'Aim at Mars'}
+        </button>
+        <Slider
+          label="Meteor size"
+          shown={format.km(impact.size)}
+          min={1}
+          max={100}
+          value={METEOR.to(impact.size)}
+          step={0.5}
+          onChange={(v) => setImpact({ size: tidy(METEOR.from(v)) })}
+        />
+        <Slider
+          label="Speed"
+          shown={`${impact.speed / 1000} km/s`}
+          min={5}
+          max={40}
+          value={impact.speed / 1000}
+          onChange={(v) => setImpact({ speed: v * 1000 })}
+        />
+        <Slider
+          label="Angle"
+          shown={impact.angle === 90 ? 'Straight down' : `${impact.angle}°`}
+          min={5}
+          max={90}
+          step={5}
+          value={impact.angle}
+          onChange={(angle) => setImpact({ angle })}
+        />
+        <Slider
+          label="Comes from the"
+          shown={COMPASS[impact.from / 45]}
+          min={0}
+          max={315}
+          step={45}
+          disabled={impact.angle === 90}
+          value={impact.from}
+          onChange={(from) => setImpact({ from })}
+        />
+        <select
+          aria-label="Meteor material"
+          value={impact.material}
+          onChange={(e) => setImpact({ material: e.target.value as Material })}
+        >
+          {MATERIALS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <Facts
+          rows={[
+            ['Crater width', format.km(crater.diameter)],
+            ['Rim to floor', format.metres(crater.depth)],
+            ['Energy (TNT)', format.megatons(crater.energy)],
+            ['Strikes so far', s.strikes.length],
+          ]}
+        />
+        <div className="pair">
+          <button
+            disabled={!s.strikes.length}
+            onClick={() => onChange({ strikes: s.strikes.slice(0, -1) })}
+          >
+            Undo last
+          </button>
+          <button disabled={!s.strikes.length} onClick={() => onChange({ strikes: [] })}>
+            Remove all
+          </button>
+        </div>
+        <p className="note">
+          {crater.diameter < CLEAR_CRATER
+            ? 'This crater is close to the finest detail the map can show, so it may look blocky.'
+            : 'Only the ground, ice and sea react. Dust, heat and gas from the impact are left out.'}
         </p>
       </Tool>
     </div>

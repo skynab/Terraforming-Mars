@@ -34,7 +34,7 @@ const planet = new Planet(
 )
 const run = (change: Partial<Controls> = {}) =>
   simulate(planet, {
-    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, melt: 0, sea: -9000, plants: 0, ...change,
+    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
   })
 
 describe('magnetic poles', () => {

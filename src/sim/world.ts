@@ -13,6 +13,7 @@ import {
   type WaterState,
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
+import type { Strike } from './crater.ts'
 import type { Outcome, Planet } from './planet.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
@@ -42,6 +43,8 @@ export interface Controls {
   sea: number | 'meltwater'
   /** Sandbox: share of dry land with plants, 0 to 1. */
   plants: number
+  /** Meteor strikes, oldest first. */
+  strikes: readonly Strike[]
 }
 
 export interface World {
@@ -73,13 +76,17 @@ const SPOTS = Array.from({ length: 12_000 }, (_, i, n = 12_000) => ({
   lon: ((i * 2.399963229728653) % (2 * Math.PI)) - Math.PI,
 }))
 
-const spotCache = new WeakMap<Planet, { melt: number; ground: Float32Array; ice: Float32Array }>()
+const spotCache = new WeakMap<
+  Planet,
+  { melt: number; version: number; ground: Float32Array; ice: Float32Array }
+>()
 
 function spotsOf(planet: Planet, melt: number) {
   const cached = spotCache.get(planet)
-  if (cached?.melt === melt) return cached
+  if (cached?.melt === melt && cached.version === planet.version) return cached
   const fresh = {
     melt,
+    version: planet.version,
     ground: Float32Array.from(SPOTS, (s) => planet.ground(s.lon, s.lat)),
     ice: Float32Array.from(SPOTS, (s) => planet.iceLeft(s.lon, s.lat)),
   }
@@ -104,6 +111,7 @@ export function simulate(planet: Planet, c: Controls): World {
     : c.pressure
   const climate = climateFor(pressure)
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
+  planet.setStrikes(c.strikes)
   const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
   const { ground, ice } = spotsOf(planet, c.melt)
 

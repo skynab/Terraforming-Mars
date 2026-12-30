@@ -8,13 +8,13 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 |---|---|---|
 | Rendering | Three.js with custom shaders on WebGL 2 | Craters and water need terrain that can change live. |
 | App | TypeScript, Vite, React for the control panel | The simulation stays separate from the interface, so it can be tested alone. |
-| Hosting | Static site, such as GitHub Pages | No server or accounts. Scenarios are saved in the URL. |
+| Hosting | Static site on GitHub Pages | No server or accounts. Scenarios are saved in the URL. |
 | Elevation | USGS MOLA map, 463 m per pixel | Covers all of Mars, with heights relative to the areoid, Mars's equivalent of sea level. |
 
 ## How it works
 
 1. **Data:** `npm run data` shrinks the 2.1 GB source file to a detailed map (4.6 km per pixel) and a small one that loads first.
-2. **Terrain:** Final height is the original elevation plus an edit layer. Craters write to the edit layer, so undo and reset are easy.
+2. **Terrain:** Craters change the elevation and ice maps directly. Strikes are kept as an ordered list, and each remembers the map rows it replaced, so undo and reset restore the exact original.
 3. **Flat view:** The globe unrolls smoothly into a flat map. A region is a square tile in its own projection, so it is not stretched, even at the poles.
 4. **Simulation:** One state object feeds a chain of small modules: magnetic field → atmosphere → temperature → ice → water → vegetation. A new tool is a new module plus its controls.
 
@@ -68,13 +68,27 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 | CO2 available | About 20 mbar: 6 at the south pole, 14 in soil and rock | Total from [published estimates](https://arxiv.org/abs/2603.00402). The split is approximate. |
 | Plants | At least 100 mbar and a yearly average above −10 °C, with liquid water somewhere | Pressure from a [NASA review](https://ntrs.nasa.gov/citations/20050182975). Temperature is our estimate. |
 
+## Meteor strikes
+
+| Part | Used in the simulation | Basis |
+|---|---|---|
+| Crater width | From meteor size, speed, density and angle, with Martian gravity | [Collins, Melosh & Marcus 2005](https://articles.adsabs.harvard.edu/pdf/2005M%26PS...40..817C), equations 21, 22 and 27. They give a wide range for the main constant (0.8 to 1.5). |
+| Rim and debris | Thins with the cube of distance; drawn out to 6 crater radii | Same paper, equations 47 and 48. The cutoff is ours. |
+| Depth, small craters | 0.14 × width^0.90 (km) | [Garvin & Frawley 1998](https://earthref.org/ERR/18294), who also put the change from simple to complex craters at 8 km |
+| Depth, large craters | 0.323 × width^0.538 (km) | [Tornabene et al. 2018](https://ui.adsabs.harvard.edu/abs/2018Icar..299...68T), for the best-preserved craters |
+| Flat floor, central peak, stretched shape, one-sided debris | Approximations | Ours, for looks |
+
+- Digging removes ice before rock. Blasted ice counts as meltwater.
+- Dust, heat, blast waves and gases from the impact are left out. So is slowing by the air, which barely affects meteors this large.
+- Meteors smaller than 2 km are not offered, because their craters would cover only a few map cells.
+
 ## Phases
 
 1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
 2. **Flat views (built):** globe-to-map transition and region view. *Done when a point keeps its coordinates in every view.*
 3. **Water and ice (built):** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
 4. **Magnetic field, air and life (built):** magnetic field, atmosphere, temperature, vegetation, the two modes, and a timeline. *Done when poles land at the chosen coordinates and atmosphere loss matches a hand calculation with the field on and off.*
-5. **Craters:** strike tool, undo and reset. Water refills the new terrain.
+5. **Craters (built):** strike tool, undo and reset. Water refills the new terrain.
 6. **Finish:** presets, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.
 
 Phases 1–3 make a usable first release.

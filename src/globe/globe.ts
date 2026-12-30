@@ -51,6 +51,8 @@ export interface ViewState {
   kind: ViewKind
   /** True while the user is drawing an area to open. */
   selecting: boolean
+  /** True while clicks drop meteors. */
+  aiming: boolean
   region: { lonDeg: number; latDeg: number; widthKm: number } | null
 }
 
@@ -64,6 +66,9 @@ const HUGE = 1e6
 /** Top of the drawn air, in Mars radii. */
 const AIR_TOP = 1.05
 const UNROLL_SECONDS = 1.3
+const BLAST_SECONDS = 2.2
+/** A press that moves less than this many pixels is a click, not a drag. */
+const CLICK_SLOP = 6
 const HALF_FOV = Math.tan(20 * DEG)
 
 /** Part of the canvas not covered by the panel and footer. Matches styles.css. */
@@ -90,6 +95,7 @@ export class Globe {
   readonly controls: MapControls
   onReading: (reading: Reading | null) => void = () => {}
   onView: (view: ViewState) => void = () => {}
+  onStrike: (at: LonLat) => void = () => {}
 
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: WebGLRenderer
@@ -127,6 +133,12 @@ export class Globe {
   private unroll = 0
   private selecting = false
   private selectionCentre: LonLat | null = null
+  private aiming = false
+  /** Radius of the crater the next strike would make, in Mars radii. */
+  private aimRadius = 0
+  private press: { x: number; y: number } | null = null
+  private blastStart: number | null = null
+  private terrainVersion = -1
   private exaggeration = 5
   private pointer: { x: number; y: number } | null = null
   private frame = 0
@@ -161,6 +173,8 @@ export class Globe {
         uRegion: { value: 0 },
         uBase: { value: 0 },
         uSelection: { value: new Vector3() },
+        uAim: { value: new Vector3() },
+        uBlast: { value: new Vector4() },
         uIce: { value: null },
         uIceRows: { value: 0 },
         uIceLoss: { value: new Vector2() },
@@ -189,12 +203,39 @@ export class Globe {
     canvas.addEventListener('pointerup', this.finishSelection, { signal })
     canvas.addEventListener('pointercancel', () => this.setSelecting(false), { signal })
     canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        // A second finger means a pinch, which must not fire.
+        const plain = e.isPrimary && e.button === 0 && !e.shiftKey && !e.ctrlKey
+        this.press = plain ? { x: e.clientX, y: e.clientY } : null
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'pointerup',
+      (e) => {
+        const from = this.press
+        this.press = null
+        if (!this.aiming || !from) return
+        if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < CLICK_SLOP) this.strike(this.pick())
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.aiming && e.key === 'Enter' && !e.repeat) this.strike(this.target())
+      },
+      { signal },
+    )
+    canvas.addEventListener(
       'pointerleave',
       (e) => {
         // A finger always "leaves" when lifted; keep its last reading on screen.
         if (e.pointerType === 'touch') return
         this.pointer = null
         this.onReading(null)
+        this.invalidate()
       },
       { signal },
     )
@@ -214,6 +255,7 @@ export class Globe {
     u.uIceRows.value = planet.iceRows
     u.uGrid.value.set(width, height)
     this.map = planet
+    this.terrainVersion = planet.version
     this.refreshPlanet()
   }
 
@@ -221,6 +263,12 @@ export class Globe {
   private refreshPlanet() {
     if (!this.map) return
     const u = this.material.uniforms
+    if (this.terrainVersion !== this.map.version) {
+      this.terrainVersion = this.map.version
+      u.uHeights.value.needsUpdate = true
+      u.uIce.value.needsUpdate = true
+      this.measureRegion()
+    }
     u.uIceLoss.value.fromArray(this.map.loss)
     u.uSea.value = Math.max(DRY, this.map.seaLevel)
     this.invalidate()
@@ -330,20 +378,27 @@ export class Globe {
     this.planetPose ??= { ...this.controls.goal }
     const region = new RegionSurface(centre, clamp(half, MIN_REGION, MAX_REGION))
     this.region = region
-    this.regionFloor = Infinity
-    const N = 128
-    for (let i = 0; i <= N * (N + 2); i++) {
-      const u = (((i % (N + 1)) / N) * 2 - 1) * region.half
-      const v = ((Math.floor(i / (N + 1)) / N) * 2 - 1) * region.half
-      const { lon, lat } = region.toLonLat(u, v)
-      this.regionFloor = Math.min(this.regionFloor, this.map.bed(lon, lat))
-    }
+    this.measureRegion()
     this.selecting = false
     this.updateLimits()
     const distance = region.half * 4
     this.controls.jumpTo({ x: 0, y: 0, distance, tilt: 0, heading: 0 })
     this.controls.moveTo({ tilt: 50 * DEG })
     this.changed()
+  }
+
+  /** Finds how deep the open region's side walls must go. */
+  private measureRegion() {
+    const { region, map } = this
+    if (!region || !map) return
+    this.regionFloor = Infinity
+    const N = 128
+    for (let i = 0; i <= N * (N + 2); i++) {
+      const u = (((i % (N + 1)) / N) * 2 - 1) * region.half
+      const v = ((Math.floor(i / (N + 1)) / N) * 2 - 1) * region.half
+      const { lon, lat } = region.toLonLat(u, v)
+      this.regionFloor = Math.min(this.regionFloor, map.bed(lon, lat))
+    }
   }
 
   /** Opens the area in the middle of the screen. */
@@ -355,7 +410,35 @@ export class Globe {
 
   setSelecting(on: boolean) {
     this.selecting = on && !this.region
+    if (on) this.aiming = false
     this.changed()
+  }
+
+  /** While on, a click drops a meteor and a ring shows the crater's size. */
+  setAiming(on: boolean) {
+    this.aiming = on
+    if (on) this.selecting = false
+    this.changed()
+  }
+
+  setAimRadius(metres: number) {
+    this.aimRadius = metres / MARS_RADIUS_M
+    this.invalidate()
+  }
+
+  /** Place the next strike would hit: under the pointer, or mid-screen without one. */
+  private target(): LonLat | null {
+    if (this.pointer) return this.pick()
+    const { x, y } = this.controls.pose
+    return this.region ? this.region.toLonLat(x, y) : { lon: x, lat: y }
+  }
+
+  private strike(at: LonLat | null) {
+    if (!at) return
+    this.material.uniforms.uBlast.value.set(at.lon, at.lat, this.aimRadius, 0)
+    this.blastStart = performance.now()
+    this.onStrike(at)
+    this.invalidate()
   }
 
   flyTo(place: LonLat, distance: number) {
@@ -384,6 +467,7 @@ export class Globe {
     this.onView({
       kind: this.viewKind,
       selecting: this.selecting,
+      aiming: this.aiming,
       region: region && {
         lonDeg: region.centre.lon / DEG,
         latDeg: region.centre.lat / DEG,
@@ -491,11 +575,27 @@ export class Globe {
     this.updateView(map)
     const fieldShown = this.magnetosphere.group.visible
     this.magnetosphere.update(this.whole.centreLon, instant ? 0 : time / 1000)
+    const under = this.pick()
+    const aim = this.aiming ? (this.pointer ? under : this.target()) : null
+    if (aim) this.material.uniforms.uAim.value.set(aim.lon, aim.lat, this.aimRadius)
+    else this.material.uniforms.uAim.value.z = 0
+    const blasting = this.stepBlast(instant)
     this.renderer.render(this.scene, this.camera)
     this.placeLabels(map)
-    this.updateReading(map)
+    this.updateReading(map, under)
     if (moving) this.adaptDetail(gap)
-    if (moving || (fieldShown && !instant)) this.invalidate()
+    if (moving || blasting || (fieldShown && !instant)) this.invalidate()
+  }
+
+  private stepBlast(instant: boolean): boolean {
+    if (this.blastStart === null) return false
+    const age = (performance.now() - this.blastStart) / 1000 / BLAST_SECONDS
+    const over = instant || age >= 1
+    if (over) this.blastStart = null
+    const blast = this.material.uniforms.uBlast.value
+    if (over) blast.z = 0
+    blast.w = Math.min(age, 1)
+    return !over
   }
 
   private stepUnroll(seconds: number, instant: boolean): boolean {
@@ -609,9 +709,8 @@ export class Globe {
     return hit && surface.toLonLat(hit.u, hit.v)
   }
 
-  private updateReading(map: Planet) {
+  private updateReading(map: Planet, hit: LonLat | null) {
     if (!this.pointer) return
-    const hit = this.pick()
     this.onReading(
       hit && {
         lonDeg: hit.lon / DEG,

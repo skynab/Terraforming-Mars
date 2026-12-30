@@ -152,6 +152,8 @@ uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
 uniform vec4 uHaze;        // sky colour, thickness
 uniform vec3 cameraPosition;
+uniform vec3 uAim;       // longitude, latitude, crater radius while aiming (0 = off)
+uniform vec4 uBlast;     // longitude, latitude, crater radius, age 0..1 (radius 0 = none)
 uniform vec3 uSelection; // longitude, latitude, half size of the area being drawn
 in vec2 vPlane;
 in vec3 vPosition;
@@ -259,6 +261,23 @@ void main() {
   // Air hides more of the ground where the view passes through it at a slant.
   vec3 toEye = normalize(cameraPosition - vPosition);
   color = mix(color, uHaze.rgb, 1.0 - exp(-uHaze.a / max(dot(up, toEye), 0.12)));
+
+  if (uBlast.z > 0.0) {
+    // Glowing crater that cools, and a dust ring racing outward.
+    float x = length(toTile(uBlast.xy, ll)) / uBlast.z;
+    float cool = 1.0 - uBlast.w;
+    float heat = cool * cool * exp(-x * x * 0.9) * 1.6;
+    color = mix(color, mix(vec3(0.95, 0.25, 0.05), vec3(1.0, 0.9, 0.7), cool), min(heat, 1.0));
+    float front = 1.0 + 7.0 * (1.0 - cool * cool);
+    color += vec3(0.55, 0.40, 0.28) * cool * exp(-pow((x - front) / 0.5, 2.0));
+  }
+  if (uAim.z > 0.0) {
+    float away = length(toTile(uAim.xy, ll));
+    float soft = max(fwidth(away), 1e-7);
+    float ring = 1.0 - smoothstep(1.0, 2.0, abs(away - uAim.z) / soft);
+    float dotMark = 1.0 - smoothstep(2.0, 3.0, away / soft);
+    color = mix(color, vec3(1.0, 0.93, 0.8), max(ring, dotMark));
+  }
 
   if (uSelection.z > 0.0) {
     vec2 q = abs(toTile(uSelection.xy, ll));
