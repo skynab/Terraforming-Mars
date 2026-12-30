@@ -5,11 +5,19 @@ export const MARS_RADIUS_M = 3396190
 
 const TAU = Math.PI * 2
 
+/** Anything that has a height in metres everywhere on the planet. */
+export interface HeightField {
+  readonly min: number
+  readonly max: number
+  /** Angles in radians, longitude positive east. */
+  sample(lon: number, lat: number): number
+}
+
 /**
  * Global elevation grid in metres above the areoid (Mars's "sea level").
  * Equirectangular: row 0 is the north edge, column 0 starts at 180° west.
  */
-export class Heightmap {
+export class Heightmap implements HeightField {
   readonly data: Int16Array
   readonly width: number
   readonly height: number
@@ -31,23 +39,24 @@ export class Heightmap {
     this.max = max
   }
 
-  /** Bilinear elevation in metres. Angles in radians, longitude positive east. */
   sample(lon: number, lat: number): number {
+    return this.blend(lon, lat, (col, row) => this.data[row * this.width + col])
+  }
+
+  /** Bilinear blend of a value read from the four grid cells around a place. */
+  blend(lon: number, lat: number, cell: (col: number, row: number) => number): number {
     const x = (lon / TAU + 0.5) * this.width - 0.5
     const y = (0.5 - lat / Math.PI) * this.height - 0.5
     const x0 = Math.floor(x)
     const y0 = Math.floor(y)
     const fx = x - x0
     const fy = y - y0
-    const top = this.at(x0, y0) * (1 - fx) + this.at(x0 + 1, y0) * fx
-    const bottom = this.at(x0, y0 + 1) * (1 - fx) + this.at(x0 + 1, y0 + 1) * fx
+    const col = (c: number) => ((c % this.width) + this.width) % this.width
+    const row = (r: number) => Math.min(this.height - 1, Math.max(0, r))
+    const [c0, c1, r0, r1] = [col(x0), col(x0 + 1), row(y0), row(y0 + 1)]
+    const top = cell(c0, r0) * (1 - fx) + cell(c1, r0) * fx
+    const bottom = cell(c0, r1) * (1 - fx) + cell(c1, r1) * fx
     return top * (1 - fy) + bottom * fy
-  }
-
-  private at(col: number, row: number): number {
-    const c = ((col % this.width) + this.width) % this.width
-    const r = Math.min(this.height - 1, Math.max(0, row))
-    return this.data[r * this.width + c]
   }
 }
 
@@ -55,6 +64,8 @@ export interface HeightmapEntry {
   file: string
   width: number
   height: number
+  /** Matching polar ice thickness file. */
+  ice?: string
 }
 
 export interface HeightmapManifest {
@@ -63,25 +74,15 @@ export interface HeightmapManifest {
   levels: HeightmapEntry[]
 }
 
-export async function inflateHeightmap(
-  gz: ArrayBuffer | Uint8Array<ArrayBuffer>,
-  entry: HeightmapEntry,
-): Promise<Heightmap> {
+export type Packed = ArrayBuffer | Uint8Array<ArrayBuffer>
+
+export async function inflate(gz: Packed, width: number): Promise<Int16Array> {
   const stream = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))
   const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
-  return new Heightmap(decodeHeights(bytes, entry.width), entry.width, entry.height)
+  return decodeHeights(bytes, width)
 }
 
-async function get(url: string): Promise<Response> {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`)
-  return res
+export async function inflateHeightmap(gz: Packed, entry: HeightmapEntry): Promise<Heightmap> {
+  return new Heightmap(await inflate(gz, entry.width), entry.width, entry.height)
 }
 
-export async function loadManifest(base: string): Promise<HeightmapManifest> {
-  return (await get(`${base}manifest.json`)).json()
-}
-
-export async function loadHeightmap(base: string, entry: HeightmapEntry): Promise<Heightmap> {
-  return inflateHeightmap(await (await get(base + entry.file)).arrayBuffer(), entry)
-}

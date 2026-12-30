@@ -18,7 +18,8 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three'
-import { MARS_RADIUS_M, type Heightmap } from '../data/heightmap.ts'
+import { MARS_RADIUS_M } from '../data/heightmap.ts'
+import type { Planet } from '../sim/planet.ts'
 import { MapControls, type Limits, type Pose } from './controls.ts'
 import { DEG, clamp, toTile, type LonLat } from './geo.ts'
 import { CHUNK_CELLS, MAX_CHUNKS, selectChunks } from './quadtree.ts'
@@ -45,13 +46,20 @@ export interface ViewState {
 /** Half the side length allowed for a region, in Mars radii. */
 const MIN_REGION = 0.02
 const MAX_REGION = 0.7
+/** Stands in for "no sea", because shaders cannot rely on infinity. */
+const DRY = -1e6
 const UNROLL_SECONDS = 1.3
 const HALF_FOV = Math.tan(20 * DEG)
 
 export interface Reading {
   lonDeg: number
   latDeg: number
+  /** Height of the ground, or of the ice on it. */
   elevation: number
+  /** Water above the ground, in metres. */
+  depth: number
+  /** Ice thickness, in metres. */
+  ice: number
 }
 
 /** Draws the planet. Knows nothing about React or the control panel. */
@@ -70,8 +78,8 @@ export class Globe {
   private readonly material: RawShaderMaterial
   private readonly resize: ResizeObserver
   private readonly abort = new AbortController()
-  private map: Heightmap | null = null
-  private readonly planet = new PlanetSurface()
+  private map: Planet | null = null
+  private readonly whole = new PlanetSurface()
   private region: RegionSurface | null = null
   /** Lowest real elevation in the open region, in metres. */
   private regionFloor = 0
@@ -110,6 +118,10 @@ export class Globe {
         uRegion: { value: 0 },
         uBase: { value: 0 },
         uSelection: { value: new Vector3() },
+        uIce: { value: null },
+        uIceRows: { value: 0 },
+        uIceLoss: { value: new Vector2() },
+        uSea: { value: DRY },
       },
     })
     this.geometry.setAttribute('aChunk', this.chunkAttribute)
@@ -148,23 +160,25 @@ export class Globe {
     return this.renderer.capabilities.maxTextureSize
   }
 
-  setHeightmap(map: Heightmap) {
+  setPlanet(planet: Planet) {
     const u = this.material.uniforms
     u.uHeights.value?.dispose()
-    const texture = new DataTexture(
-      map.data as Int16Array<ArrayBuffer>,
-      map.width,
-      map.height,
-      RedIntegerFormat,
-      ShortType,
-    )
-    texture.internalFormat = 'R16I'
-    texture.minFilter = texture.magFilter = NearestFilter
-    texture.unpackAlignment = 2
-    texture.needsUpdate = true
-    u.uHeights.value = texture
-    u.uGrid.value.set(map.width, map.height)
-    this.map = map
+    u.uIce.value?.dispose()
+    const { data, width, height } = planet.base
+    u.uHeights.value = gridTexture(data, width, height)
+    u.uIce.value = gridTexture(planet.ice, width, planet.iceRows * 2)
+    u.uIceRows.value = planet.iceRows
+    u.uGrid.value.set(width, height)
+    this.map = planet
+    this.refreshPlanet()
+  }
+
+  /** Call after the planet's ice or sea has changed. */
+  refreshPlanet() {
+    if (!this.map) return
+    const u = this.material.uniforms
+    u.uIceLoss.value.fromArray(this.map.loss)
+    u.uSea.value = Math.max(DRY, this.map.seaLevel)
     this.invalidate()
   }
 
@@ -184,7 +198,7 @@ export class Globe {
   }
 
   private get surface(): Surface {
-    return this.region ?? this.planet
+    return this.region ?? this.whole
   }
 
   /** Shows the whole planet as a globe or as a flat map. */
@@ -219,7 +233,7 @@ export class Globe {
       const u = (((i % (N + 1)) / N) * 2 - 1) * region.half
       const v = ((Math.floor(i / (N + 1)) / N) * 2 - 1) * region.half
       const { lon, lat } = region.toLonLat(u, v)
-      this.regionFloor = Math.min(this.regionFloor, this.map.sample(lon, lat))
+      this.regionFloor = Math.min(this.regionFloor, this.map.bed(lon, lat))
     }
     this.selecting = false
     this.updateLimits()
@@ -335,6 +349,7 @@ export class Globe {
     this.resize.disconnect()
     this.controls.dispose()
     this.material.uniforms.uHeights.value?.dispose()
+    this.material.uniforms.uIce.value?.dispose()
     this.geometry.dispose()
     this.material.dispose()
     this.renderer.dispose()
@@ -383,12 +398,12 @@ export class Globe {
     this.unroll += clamp(goal - this.unroll, -step, step)
     const t = this.unroll
     const curve = 1 - t * t * (3 - 2 * t)
-    this.planet.curve = curve < 1e-3 ? 0 : curve
+    this.whole.curve = curve < 1e-3 ? 0 : curve
     this.controls.curve = this.surface.curve
     return this.unroll !== goal
   }
 
-  private aimCamera(map: Heightmap) {
+  private aimCamera(map: Planet) {
     const { surface, controls, exaggeration } = this
     const { x, y, distance } = controls.pose
     let at = { u: x, v: y }
@@ -397,9 +412,9 @@ export class Globe {
       // Moving in whole grid cells stops the terrain from shimmering. When the
       // map's edge is in view it has to move smoothly instead.
       const cell = Math.PI / CHUNK_CELLS
-      const smooth = this.planet.curve < 1 && distance > 1
-      this.planet.centreLon = smooth ? x : Math.round(x / cell) * cell
-      at = this.planet.fromLonLat({ lon: x, lat: y })
+      const smooth = this.whole.curve < 1 && distance > 1
+      this.whole.centreLon = smooth ? x : Math.round(x / cell) * cell
+      at = this.whole.fromLonLat({ lon: x, lat: y })
     }
     controls.aim(surface.curve, at.u, at.v, terrainHeight(surface, map, exaggeration, at.u, at.v))
 
@@ -411,7 +426,7 @@ export class Globe {
     if (h < floor) p.addScaledVector(frameAt(surface.curve, u, v).up, floor - h)
   }
 
-  private updateView(map: Heightmap) {
+  private updateView(map: Planet) {
     const { camera, controls, surface, region } = this
     const scale = this.exaggeration / MARS_RADIUS_M
     const low = map.min * scale
@@ -427,7 +442,7 @@ export class Globe {
     if (region) {
       u.uCentre.value.set(region.centre.lon, region.centre.lat)
       u.uBase.value = this.regionFloor * scale - region.half * 0.12
-    } else u.uCentre.value.set(this.planet.centreLon, 0)
+    } else u.uCentre.value.set(this.whole.centreLon, 0)
 
     // Light comes from the upper left of north, the usual map convention.
     const at = region ? { u: 0, v: 0 } : surface.fromLonLat({ lon: controls.pose.x, lat: controls.pose.y })
@@ -444,7 +459,7 @@ export class Globe {
         frustum,
         pixelsPerRadian: this.canvas.clientHeight / (2 * Math.tan((camera.fov * DEG) / 2)),
         maxCellPixels: this.maxCellPixels,
-        dataCell: Math.PI / map.height,
+        dataCell: Math.PI / map.base.height,
         low,
         high,
       },
@@ -464,14 +479,16 @@ export class Globe {
     return hit && surface.toLonLat(hit.u, hit.v)
   }
 
-  private updateReading(map: Heightmap) {
+  private updateReading(map: Planet) {
     if (!this.pointer) return
     const hit = this.pick()
     this.onReading(
       hit && {
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
-        elevation: map.sample(hit.lon, hit.lat),
+        elevation: map.ground(hit.lon, hit.lat),
+        depth: Math.max(0, map.seaLevel - map.ground(hit.lon, hit.lat)),
+        ice: map.iceLeft(hit.lon, hit.lat),
       },
     )
   }
@@ -485,6 +502,21 @@ export class Globe {
     this.maxCellPixels *= 2
     this.renderer.setPixelRatio(1)
   }
+}
+
+function gridTexture(data: Int16Array, width: number, height: number) {
+  const texture = new DataTexture(
+    data as Int16Array<ArrayBuffer>,
+    width,
+    height,
+    RedIntegerFormat,
+    ShortType,
+  )
+  texture.internalFormat = 'R16I'
+  texture.minFilter = texture.magFilter = NearestFilter
+  texture.unpackAlignment = 2
+  texture.needsUpdate = true
+  return texture
 }
 
 /** A square grid with a skirt around its edge, reused for every chunk. */

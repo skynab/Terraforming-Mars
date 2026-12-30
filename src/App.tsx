@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import { loadHeightmap, loadManifest } from './data/heightmap.ts'
+import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type Reading, type ViewState } from './globe/globe.ts'
 import { ELEVATION_STOPS } from './globe/shaders.ts'
 import { LANDMARKS } from './landmarks.ts'
+import type { Outcome, Planet } from './sim/planet.ts'
 
 const DATA = `${import.meta.env.BASE_URL}data/`
 
 const degrees = (v: number, pos: string, neg: string) =>
   `${Math.abs(v).toFixed(2)}° ${v >= 0 ? pos : neg}`
+
+/** Lowest slider position, just below the deepest point on Mars. */
+const DRY_LEVEL = -8200
+
+const cubicKm = (v: number) =>
+  v >= 1e6 ? `${(v / 1e6).toFixed(v < 1e7 ? 2 : 1)} million km³` : `${Math.round(v).toLocaleString('en-US')} km³`
+
+const percent = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`
 
 const metres = (v: number) => `${Math.round(v).toLocaleString('en-US').replace('-', '−')} m`
 
@@ -33,6 +42,18 @@ export function App() {
   const [exaggeration, setExaggeration] = useState(5)
   const [elevationColors, setElevationColors] = useState(false)
 
+  const [planet, setPlanet] = useState<Planet | null>(null)
+  const [melt, setMelt] = useState(0)
+  const [meltwaterOnly, setMeltwaterOnly] = useState(false)
+  const [seaLevel, setSeaLevel] = useState(DRY_LEVEL)
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+
+  useEffect(() => {
+    if (!planet) return
+    setOutcome(planet.apply({ melt: melt / 100, sea: meltwaterOnly ? 'meltwater' : seaLevel }))
+    globe.current?.refreshPlanet()
+  }, [planet, melt, meltwaterOnly, seaLevel])
+
   useEffect(() => {
     let cancelled = false
     let g: Globe
@@ -50,9 +71,10 @@ export function App() {
       const { levels } = await loadManifest(DATA)
       const usable = levels.filter((l) => l.width <= g.maxTextureSize)
       for (const [i, level] of usable.entries()) {
-        const map = await loadHeightmap(DATA, level)
+        const next = await loadPlanet(DATA, level)
         if (cancelled) return
-        g.setHeightmap(map)
+        g.setPlanet(next)
+        setPlanet(next)
         setStatus(i < usable.length - 1 ? 'sharpening' : 'ready')
       }
     }
@@ -122,18 +144,76 @@ export function App() {
           </button>
         )}
 
-        <fieldset>
-          <legend>Go to</legend>
-          <div className="places">
-            {LANDMARKS.map((l) => (
-              <button
-                key={l.name}
-                onClick={() => globe.current?.flyTo({ lon: l.lon * DEG, lat: l.lat * DEG }, l.distance)}
-              >
-                {l.name}
-              </button>
-            ))}
-          </div>
+        <select
+          aria-label="Go to a place"
+          disabled={!loaded}
+          value=""
+          onChange={(e) => {
+            const l = LANDMARKS[Number(e.target.value)]
+            globe.current?.flyTo({ lon: l.lon * DEG, lat: l.lat * DEG }, l.distance)
+          }}
+        >
+          <option value="" disabled>
+            Go to a place…
+          </option>
+          {LANDMARKS.map((l, i) => (
+            <option key={l.name} value={i}>
+              {l.name}
+            </option>
+          ))}
+        </select>
+
+        <fieldset className="water" disabled={!loaded}>
+          <legend>Water and ice</legend>
+          <label className="slider">
+            <span>Polar ice melted</span>
+            <output>{melt}%</output>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={melt}
+              onChange={(e) => setMelt(Number(e.target.value))}
+            />
+          </label>
+          <label className="slider">
+            <span>Sea level</span>
+            <output>{outcome && outcome.waterKm3 > 0 ? metres(outcome.seaLevel) : 'Dry'}</output>
+            <input
+              type="range"
+              min={DRY_LEVEL}
+              max={4000}
+              step={10}
+              disabled={meltwaterOnly}
+              value={meltwaterOnly ? Math.max(DRY_LEVEL, outcome?.seaLevel ?? DRY_LEVEL) : seaLevel}
+              onChange={(e) => setSeaLevel(Number(e.target.value))}
+            />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={meltwaterOnly}
+              onChange={(e) => setMeltwaterOnly(e.target.checked)}
+            />
+            Use only water from the ice
+          </label>
+          {outcome && (
+            <dl>
+              <dt>Mars under water</dt>
+              <dd>{percent(outcome.coverage)}</dd>
+              <dt>Water in the sea</dt>
+              <dd>{cubicKm(outcome.waterKm3)}</dd>
+              <dt>If spread evenly</dt>
+              <dd>{outcome.evenDepth.toFixed(outcome.evenDepth < 100 ? 1 : 0)} m deep</dd>
+              <dt>Deepest point</dt>
+              <dd>{metres(outcome.deepest)}</dd>
+              <dt>Melted from ice</dt>
+              <dd>{cubicKm(outcome.meltwaterKm3)}</dd>
+            </dl>
+          )}
+          <p className="note">
+            Assumes water stays liquid. Today it would freeze or boil away. Ice depth is estimated.
+          </p>
         </fieldset>
 
         <label className="slider">
@@ -185,6 +265,8 @@ export function App() {
           ) : reading ? (
             <>
               <strong>{metres(reading.elevation)}</strong>
+              {reading.depth > 0 && <span>{metres(reading.depth)} under water</span>}
+              {reading.depth === 0 && reading.ice >= 5 && <span>{metres(reading.ice)} of ice</span>}
               <span>{degrees(reading.latDeg, 'N', 'S')}</span>
               <span>{degrees(reading.lonDeg, 'E', 'W')}</span>
             </>

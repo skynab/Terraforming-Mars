@@ -34,16 +34,17 @@ canvas:focus-visible { outline-offset: -2px; }
   overflow-y: auto;
   padding: 16px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
+  scrollbar-width: thin;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
 }
 h1 { margin: 0; font-size: 18px; font-weight: 650; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-legend { padding: 0; margin-bottom: 6px; color: var(--muted); }
-.places { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-button {
+legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+button,
+select {
   font: inherit;
   color: inherit;
   background: #2c2420;
@@ -61,12 +62,16 @@ button[aria-pressed='true'] { background: var(--accent); border-color: var(--acc
 .views button:last-child { border-radius: 0 6px 6px 0; }
 .views button + button { border-left: 0; }
 .note { margin: 0; font-size: 13px; color: var(--muted); }
-.places button { font-size: 13px; }
 .slider { display: grid; grid-template-columns: 1fr auto; }
 .slider span { color: var(--muted); }
 .slider output { font-variant-numeric: tabular-nums; }
 .slider input { grid-column: 1 / -1; width: 100%; margin: 6px 0 0; }
 input { accent-color: var(--accent); }
+.water { display: grid; gap: 10px; }
+.water[disabled] { opacity: 0.5; }
+dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .check { display: flex; gap: 8px; align-items: center; }
 .ramp { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 13px; color: var(--muted); }
 .ramp div { width: 100%; height: 10px; border-radius: 3px; margin-bottom: 4px; }
@@ -91,9 +96,6 @@ footer {
 footer a { color: var(--muted); font-size: 13px; }
 
 @media (max-width: 640px) {
-  .panel { top: 0; left: 0; right: 0; width: auto; padding: 10px 12px; gap: 10px; border-width: 0 0 1px; border-radius: 0; }
-  .places { display: flex; overflow-x: auto; }
-  .places button { flex: none; min-height: 40px; }
-  legend { display: none; }
+  .panel { max-height: 46dvh; top: 0; left: 0; right: 0; width: auto; padding: 10px 12px; gap: 10px; border-width: 0 0 1px; border-radius: 0; }
   .zoom { bottom: 84px; }
 }

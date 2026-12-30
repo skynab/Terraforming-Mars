@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { MARS_RADIUS_M, type Heightmap } from '../data/heightmap.ts'
+import { MARS_RADIUS_M, type HeightField } from '../data/heightmap.ts'
 import { fromTile, toTile, wrapLon, type LonLat } from './geo.ts'
 
 /**
@@ -108,7 +108,7 @@ export function frameAt(curve: number, u: number, v: number) {
 /** Drawn height of the terrain, in Mars radii. */
 export function terrainHeight(
   surface: Surface,
-  map: Heightmap,
+  map: HeightField,
   exaggeration: number,
   u: number,
   v: number,
@@ -140,7 +140,7 @@ export function pickTerrain(
   surface: Surface,
   origin: Vector3,
   dir: Vector3,
-  map: Heightmap,
+  map: HeightField,
   exaggeration: number,
 ): { u: number; v: number } | null {
   const scale = exaggeration / MARS_RADIUS_M

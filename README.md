@@ -1,7 +1,7 @@
 # Terraforming-Mars
 Interactive web map for terraforming mars.
 
-See [PLAN.md](PLAN.md) for the design and phases. Phases 1 and 2 (globe, flat map and regions) are built.
+See [PLAN.md](PLAN.md) for the design and phases. Phases 1 to 3 (globe, flat views, water and ice) are built.
 
 ## Run it
 
@@ -18,6 +18,7 @@ Then open http://localhost:5173.
 - **Zoom:** wheel, pinch, or + and −
 - **Tilt and turn:** right-drag, or Shift + drag
 - **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw a region* lets you choose the area: press at its center and drag outward.
+- **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes.
 
 ## Other commands
 
@@ -26,3 +27,5 @@ Then open http://localhost:5173.
 - `npm run data` rebuilds `public/data/`. Only needed to change the map resolution. First download the 2.1 GB [USGS source file](https://astrogeology.usgs.gov/search/map/mars_mgs_mola_dem_463m) into `data/raw/`.
 
 Elevation data: NASA Mars Global Surveyor MOLA, via USGS Astrogeology.
+
+Ice thickness is an estimate made from the terrain (see `scripts/build-ice.ts`), scaled to radar volumes: 821,000 km³ in the north ([Putzig et al. 2009](https://repository.si.edu/bitstream/handle/10088/8400/200915.pdf)) and 1.6 million km³ in the south ([Plaut et al. 2007](https://sci.esa.int/web/mars-express/-/41029-plaut-j-et-al-2007)).

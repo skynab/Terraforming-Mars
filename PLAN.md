@@ -24,7 +24,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 |---|---|
 | Magnetic field | Restores a global field. Slows atmosphere loss and lowers surface radiation. See below. |
 | Atmosphere | Sets pressure, which changes temperature, haze, sky color and whether liquid water is stable. |
-| Polar melt | Shrinks the caps and releases water and CO2. |
+| Polar melt | Shrinks the caps and releases water. CO2 release comes with the atmosphere in phase 4. |
 | Sea level | Fills terrain below the chosen height. Shows water volume and percent of surface covered. |
 | Vegetation | Grows where temperature, pressure, moisture, radiation and elevation allow. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
@@ -62,7 +62,7 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 
 1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
 2. **Flat views (built):** globe-to-map transition and region view. *Done when a point keeps its coordinates in every view.*
-3. **Water and ice:** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
+3. **Water and ice (built):** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
 4. **Magnetic field, air and life:** magnetic field, atmosphere, temperature, vegetation, the two modes, and a timeline. *Done when poles land at the chosen coordinates and atmosphere loss matches a hand calculation with the field on and off.*
 5. **Craters:** strike tool, undo and reset. Water refills the new terrain.
 6. **Finish:** presets, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.

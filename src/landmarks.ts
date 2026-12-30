@@ -13,4 +13,5 @@ export const LANDMARKS: Landmark[] = [
   { name: 'Gale Crater', lat: -5.4, lon: 137.8, distance: 0.2 },
   { name: 'Jezero Crater', lat: 18.4, lon: 77.5, distance: 0.2 },
   { name: 'North Pole', lat: 89, lon: 0, distance: 1 },
+  { name: 'South Pole', lat: -87, lon: 0, distance: 1.2 },
 ]
