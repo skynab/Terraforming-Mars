@@ -1,10 +1,11 @@
 import { PerspectiveCamera, Vector3 } from 'three'
-import { DEG, eastAt, northAt, toUnit, wrapLon } from './geo.ts'
+import { DEG, clamp, wrapLon } from './geo.ts'
+import { frameAt, place } from './surface.ts'
 
 export interface Pose {
-  /** Point on the surface the camera looks at. */
-  lon: number
-  lat: number
+  /** Point looked at: longitude and latitude, or tile coordinates in a region. */
+  x: number
+  y: number
   /** Distance from that point, in Mars radii. */
   distance: number
   /** 0 looks straight down. */
@@ -13,17 +14,26 @@ export interface Pose {
   heading: number
 }
 
-const MIN_DISTANCE = 0.03
-const MAX_DISTANCE = 6
-const MAX_LAT = 89.5 * DEG
+export interface Limits {
+  /** Whether x is a longitude that wraps around. */
+  wrap: boolean
+  maxX: number
+  maxY: number
+  minDistance: number
+  maxDistance: number
+}
+
 const MAX_TILT = 75 * DEG
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
-
 /** Map-style controls: drag to move, wheel or pinch to zoom, right-drag to tilt. */
-export class GlobeControls {
-  readonly pose: Pose = { lon: -100 * DEG, lat: 8 * DEG, distance: 3.2, tilt: 0, heading: 0 }
-  private goal: Pose = { ...this.pose }
+export class MapControls {
+  pose: Pose = { x: -100 * DEG, y: 8 * DEG, distance: 3.2, tilt: 0, heading: 0 }
+  goal: Pose = { ...this.pose }
+  limits: Limits = { wrap: true, maxX: Infinity, maxY: 1, minDistance: 0.03, maxDistance: 6 }
+  /** Curvature of the current surface, which affects how far a drag moves. */
+  curve = 1
+  /** Off while the user is drawing an area. */
+  enabled = true
   private pointers = new Map<number, { x: number; y: number }>()
   private readonly el: HTMLElement
   private readonly camera: PerspectiveCamera
@@ -40,6 +50,7 @@ export class GlobeControls {
     ) => el.addEventListener(type, fn, { signal: this.abort.signal, passive: false })
 
     on('pointerdown', (e) => {
+      if (!this.enabled) return
       el.setPointerCapture(e.pointerId)
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
     })
@@ -56,53 +67,59 @@ export class GlobeControls {
     on('keydown', (e) => this.onKey(e))
   }
 
-  get dragging() {
-    return this.pointers.size > 0
-  }
-
-  flyTo(lon: number, lat: number, distance: number) {
-    this.setGoal({ lon, lat, distance, tilt: 0, heading: 0 })
-  }
-
   zoom(factor: number) {
-    this.setGoal({ distance: this.goal.distance * factor })
+    this.moveTo({ distance: this.goal.distance * factor })
+  }
+
+  /** Glides to a new view. Anything left out stays as it is. */
+  moveTo(change: Partial<Pose>) {
+    const g = { ...this.goal, ...change }
+    const { wrap, maxX, maxY, minDistance, maxDistance } = this.limits
+    this.goal = {
+      x: wrap ? wrapLon(g.x) : clamp(g.x, -maxX, maxX),
+      y: clamp(g.y, -maxY, maxY),
+      distance: clamp(g.distance, minDistance, maxDistance),
+      tilt: clamp(g.tilt, 0, MAX_TILT),
+      heading: wrapLon(g.heading),
+    }
+    this.wake()
+  }
+
+  /** Switches to a new view at once. */
+  jumpTo(pose: Pose) {
+    this.moveTo(pose)
+    this.pose = { ...this.goal }
   }
 
   /** Moves toward the goal; returns true while still moving. */
-  step(seconds: number, targetRadius: number): boolean {
+  step(seconds: number, instant: boolean): boolean {
     const p = this.pose
     const g = this.goal
-    const k = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1 - Math.exp(-seconds * 9)
-    const dLon = wrapLon(g.lon - p.lon)
+    const k = instant ? 1 : 1 - Math.exp(-seconds * 9)
+    const dx = this.limits.wrap ? wrapLon(g.x - p.x) : g.x - p.x
     const dHeading = wrapLon(g.heading - p.heading)
     const logZoom = Math.log(g.distance / p.distance)
     const moving =
-      Math.abs(dLon) + Math.abs(g.lat - p.lat) > p.distance * 1e-4 ||
+      Math.abs(dx) + Math.abs(g.y - p.y) > p.distance * 1e-4 ||
       Math.abs(logZoom) + Math.abs(g.tilt - p.tilt) + Math.abs(dHeading) > 1e-3
-    if (moving) {
-      p.lon = wrapLon(p.lon + dLon * k)
-      p.lat += (g.lat - p.lat) * k
-      p.distance *= Math.exp(logZoom * k)
-      p.tilt += (g.tilt - p.tilt) * k
-      p.heading = wrapLon(p.heading + dHeading * k)
-    } else {
-      Object.assign(p, g)
+    if (!moving) {
+      this.pose = { ...g }
+      return false
     }
-    this.placeCamera(targetRadius)
-    return moving
+    p.x = this.limits.wrap ? wrapLon(p.x + dx * k) : p.x + dx * k
+    p.y += (g.y - p.y) * k
+    p.distance *= Math.exp(logZoom * k)
+    p.tilt += (g.tilt - p.tilt) * k
+    p.heading = wrapLon(p.heading + dHeading * k)
+    return true
   }
 
-  dispose() {
-    this.abort.abort()
-  }
-
-  private placeCamera(targetRadius: number) {
-    const { lon, lat, distance, tilt, heading } = this.pose
-    const up = toUnit(lon, lat)
-    const forward = northAt(lon, lat)
-      .multiplyScalar(Math.cos(heading))
-      .addScaledVector(eastAt(lon), Math.sin(heading))
-    const target = up.clone().multiplyScalar(targetRadius)
+  /** Points the camera at a surface point. */
+  aim(curve: number, u: number, v: number, height: number) {
+    const { distance, tilt, heading } = this.pose
+    const { east, north, up } = frameAt(curve, u, v)
+    const forward = north.multiplyScalar(Math.cos(heading)).addScaledVector(east, Math.sin(heading))
+    const target = place(curve, u, v, height)
     this.camera.position
       .copy(target)
       .addScaledVector(up, distance * Math.cos(tilt))
@@ -113,28 +130,20 @@ export class GlobeControls {
     this.camera.lookAt(target)
   }
 
-  private setGoal(change: Partial<Pose>) {
-    const g = { ...this.goal, ...change }
-    this.goal = {
-      lon: wrapLon(g.lon),
-      lat: clamp(g.lat, -MAX_LAT, MAX_LAT),
-      distance: clamp(g.distance, MIN_DISTANCE, MAX_DISTANCE),
-      tilt: clamp(g.tilt, 0, MAX_TILT),
-      heading: wrapLon(g.heading),
-    }
-    this.wake()
+  dispose() {
+    this.abort.abort()
   }
 
   private pan(dx: number, dy: number) {
-    const { distance, heading, lat, lon } = this.goal
-    // Angle on the surface that one screen pixel covers at the target point.
+    const { distance, heading, x, y } = this.goal
+    // Distance on the surface that one screen pixel covers at the target point.
     const perPixel = (2 * Math.tan((this.camera.fov * DEG) / 2) * distance) / this.el.clientHeight
-    const k = Math.min(perPixel, 0.006)
+    const k = this.curve === 1 ? Math.min(perPixel, 0.006) : perPixel
     const right = -dx * k
     const ahead = dy * k
     const east = right * Math.cos(heading) + ahead * Math.sin(heading)
     const north = -right * Math.sin(heading) + ahead * Math.cos(heading)
-    this.setGoal({ lon: lon + east / Math.max(Math.cos(lat), 0.15), lat: lat + north })
+    this.moveTo({ x: x + east / Math.max(Math.cos(y * this.curve), 0.15), y: y + north })
   }
 
   private onMove(e: PointerEvent) {
@@ -146,7 +155,7 @@ export class GlobeControls {
     if (this.pointers.size === 1) {
       const turning = (e.buttons & 2) !== 0 || e.ctrlKey || e.shiftKey
       if (turning) {
-        this.setGoal({ tilt: this.goal.tilt - dy * 0.005, heading: this.goal.heading + dx * 0.005 })
+        this.moveTo({ tilt: this.goal.tilt - dy * 0.005, heading: this.goal.heading + dx * 0.005 })
       } else this.pan(dx, dy)
     } else if (this.pointers.size === 2) {
       const other = [...this.pointers].find(([id]) => id !== e.pointerId)![1]

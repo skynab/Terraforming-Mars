@@ -1,7 +1,7 @@
 # Terraforming-Mars
 Interactive web map for terraforming mars.
 
-See [PLAN.md](PLAN.md) for the design and phases. Phase 1 (the globe) is built.
+See [PLAN.md](PLAN.md) for the design and phases. Phases 1 and 2 (globe, flat map and regions) are built.
 
 ## Run it
 
@@ -17,6 +17,7 @@ Then open http://localhost:5173.
 - **Move:** drag, or arrow keys
 - **Zoom:** wheel, pinch, or + and −
 - **Tilt and turn:** right-drag, or Shift + drag
+- **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw a region* lets you choose the area: press at its center and drag outward.
 
 ## Other commands
 

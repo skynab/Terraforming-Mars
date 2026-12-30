@@ -1,21 +1,23 @@
 import { Frustum, Sphere, Vector3 } from 'three'
-import { toUnit } from './geo.ts'
+import { place, type Surface } from './surface.ts'
 
 /** Grid cells along each side of a terrain chunk. */
 export const CHUNK_CELLS = 48
-export const MAX_LEVEL = 6
 export const MAX_CHUNKS = 1500
 
 export interface ChunkView {
+  surface: Surface
   camera: Vector3
   frustum: Frustum
   /** Pixels covered by one radian at the centre of the screen. */
   pixelsPerRadian: number
   /** Largest allowed on-screen size of a grid cell, in pixels. */
   maxCellPixels: number
-  /** Lowest and highest drawn radius anywhere on the planet. */
-  minRadius: number
-  maxRadius: number
+  /** Size of one data cell. Smaller grid cells would add no detail. */
+  dataCell: number
+  /** Lowest and highest drawn height. */
+  low: number
+  high: number
 }
 
 /**
@@ -23,36 +25,38 @@ export interface ChunkView {
  * ones far away. Writes [west, south, size, level] per chunk; returns the count.
  */
 export function selectChunks(view: ChunkView, out: Float32Array): number {
-  const { camera, frustum, minRadius, maxRadius } = view
-  const camDist = camera.length()
-  const camDir = camera.clone().divideScalar(camDist)
+  const { surface, camera, frustum, low, high } = view
+  const { curve } = surface
+  const planetCentre = new Vector3(0, 0, -1)
+  const toCamera = camera.clone().sub(planetCentre)
   const horizon =
-    Math.acos(Math.min(1, minRadius / camDist)) + Math.acos(Math.min(1, minRadius / maxRadius))
-  const centre = new Vector3()
-  const corner = new Vector3()
+    curve === 1
+      ? Math.acos(Math.min(1, (1 + low) / toCamera.length())) + Math.acos((1 + low) / (1 + high))
+      : Infinity
+  const points = Array.from({ length: 9 }, () => new Vector3())
+  const direction = new Vector3()
   const sphere = new Sphere()
   let count = 0
 
   const visit = (west: number, south: number, size: number, level: number) => {
-    toUnit(west + size / 2, south + size / 2, centre)
-    // The chunk's farthest point from its centre is a corner or an edge middle.
-    let angle = 0
-    for (let i = 0; i <= 2; i++) {
-      for (let j = 0; j <= 2; j++) {
-        toUnit(west + (size * i) / 2, south + (size * j) / 2, corner)
-        angle = Math.max(angle, centre.angleTo(corner))
-      }
+    for (let i = 0; i < 9; i++) {
+      place(curve, west + (size * (i % 3)) / 2, south + (size * Math.floor(i / 3)) / 2, 0, points[i])
     }
-    if (camDir.angleTo(centre) - angle > horizon) return
+    const centre = points[4]
+    let chord = 0
+    for (const p of points) chord = Math.max(chord, centre.distanceTo(p))
 
-    const chord = 2 * Math.sin(Math.min(angle, Math.PI) / 2)
+    if (curve === 1) {
+      const reach = 2 * Math.asin(Math.min(1, chord / 2))
+      if (toCamera.angleTo(direction.copy(centre).sub(planetCentre)) - reach > horizon) return
+    }
     sphere.center.copy(centre)
-    sphere.radius = chord * maxRadius + Math.max(maxRadius - 1, 1 - minRadius)
+    sphere.radius = chord * (1 + high) + Math.max(high, -low)
     if (!frustum.intersectsSphere(sphere)) return
 
+    const cell = size / CHUNK_CELLS
     const distance = Math.max(1e-4, camera.distanceTo(centre) - sphere.radius)
-    const cellPixels = (size / CHUNK_CELLS / distance) * view.pixelsPerRadian
-    if (level < MAX_LEVEL && cellPixels > view.maxCellPixels) {
+    if (cell > view.dataCell && (cell / distance) * view.pixelsPerRadian > view.maxCellPixels) {
       const half = size / 2
       visit(west, south, half, level + 1)
       visit(west + half, south, half, level + 1)
@@ -63,7 +67,6 @@ export function selectChunks(view: ChunkView, out: Float32Array): number {
     if (count < MAX_CHUNKS) out.set([west, south, size, level], count++ * 4)
   }
 
-  visit(-Math.PI, -Math.PI / 2, Math.PI, 0)
-  visit(0, -Math.PI / 2, Math.PI, 0)
+  for (const [west, south, size] of surface.roots) visit(west, south, size, 0)
   return count
 }

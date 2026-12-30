@@ -15,7 +15,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 
 1. **Data:** `npm run data` shrinks the 2.1 GB source file to a detailed map (4.6 km per pixel) and a small one that loads first.
 2. **Terrain:** Final height is the original elevation plus an edit layer. Craters write to the edit layer, so undo and reset are easy.
-3. **Flat view:** The same terrain mesh blends between sphere and plane.
+3. **Flat view:** The globe unrolls smoothly into a flat map. A region is a square tile in its own projection, so it is not stretched, even at the poles.
 4. **Simulation:** One state object feeds a chain of small modules: magnetic field → atmosphere → temperature → ice → water → vegetation. A new tool is a new module plus its controls.
 
 ## Controls
@@ -60,8 +60,8 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 
 ## Phases
 
-1. **Globe:** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
-2. **Flat views:** globe-to-map transition and region view. *Done when a point keeps its coordinates in every view.*
+1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
+2. **Flat views (built):** globe-to-map transition and region view. *Done when a point keeps its coordinates in every view.*
 3. **Water and ice:** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
 4. **Magnetic field, air and life:** magnetic field, atmosphere, temperature, vegetation, the two modes, and a timeline. *Done when poles land at the chosen coordinates and atmosphere loss matches a hand calculation with the field on and off.*
 5. **Craters:** strike tool, undo and reset. Water refills the new terrain.
@@ -74,5 +74,5 @@ Phases 1–3 make a usable first release.
 - **Slower devices:** detail adjusts automatically, and the first view uses only the small map.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
 - **Isolated basins:** a simple sea level fills every low spot, even those cut off from the ocean. Connected flooding can come later.
-- **Distortion:** flat maps stretch the poles, so polar regions need their own projection.
+- **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.
 - **Data terms:** USGS lists use constraints as "None", but no explicit license was found. Check its policy before launch and keep the credit on the page.

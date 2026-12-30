@@ -21,6 +21,7 @@ canvas {
   cursor: grab;
 }
 canvas:active { cursor: grabbing; }
+canvas.selecting { cursor: crosshair; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 canvas:focus-visible { outline-offset: -2px; }
 
@@ -52,6 +53,14 @@ button {
   cursor: pointer;
 }
 button:hover { background: #3b302a; }
+button:disabled { opacity: 0.5; cursor: default; }
+button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #1c100a; }
+.views { display: grid; grid-template-columns: repeat(3, 1fr); }
+.views button { border-radius: 0; padding: 6px 4px; }
+.views button:first-child { border-radius: 6px 0 0 6px; }
+.views button:last-child { border-radius: 0 6px 6px 0; }
+.views button + button { border-left: 0; }
+.note { margin: 0; font-size: 13px; color: var(--muted); }
 .places button { font-size: 13px; }
 .slider { display: grid; grid-template-columns: 1fr auto; }
 .slider span { color: var(--muted); }
