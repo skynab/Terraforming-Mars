@@ -1,0 +1,15 @@
+{
+  "source": "USGS Astrogeology / NASA MGS MOLA DEM 463m",
+  "levels": [
+    {
+      "file": "mola-1152.hgt",
+      "width": 1152,
+      "height": 576
+    },
+    {
+      "file": "mola-4608.hgt",
+      "width": 4608,
+      "height": 2304
+    }
+  ]
+}
