@@ -1,0 +1,777 @@
+import {
+  BackSide,
+  BufferAttribute,
+  Color,
+  DataTexture,
+  Frustum,
+  GLSL3,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Matrix4,
+  Mesh,
+  NearestFilter,
+  PerspectiveCamera,
+  RawShaderMaterial,
+  RedIntegerFormat,
+  Scene,
+  ShaderMaterial,
+  SphereGeometry,
+  ShortType,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderer,
+} from 'three'
+import { MARS_RADIUS_M } from '../data/heightmap.ts'
+import { LAPSE, skyColor } from '../sim/climate.ts'
+import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
+import type { Planet } from '../sim/planet.ts'
+import type { World } from '../sim/world.ts'
+import { MapControls, type Limits, type Pose } from './controls.ts'
+import { DEG, clamp, toTile, type LonLat } from './geo.ts'
+import { Magnetosphere, direction } from './magnetosphere.ts'
+import { CHUNK_CELLS, MAX_CHUNKS, selectChunks } from './quadtree.ts'
+import { airFragment, airVertex, terrainFragment, terrainVertex } from './shaders.ts'
+import {
+  PlanetSurface,
+  RegionSurface,
+  frameAt,
+  locate,
+  pickTerrain,
+  place,
+  terrainHeight,
+  type Surface,
+} from './surface.ts'
+
+export type ViewKind = 'globe' | 'map' | 'region'
+
+export type ColorMode = 'natural' | 'elevation' | 'temperature'
+
+export interface ViewState {
+  kind: ViewKind
+  /** True while the user is drawing an area to open. */
+  selecting: boolean
+  /** True while clicks drop meteors. */
+  aiming: boolean
+  region: { lonDeg: number; latDeg: number; widthKm: number } | null
+}
+
+/** Half the side length allowed for a region, in Mars radii. */
+const MIN_REGION = 0.02
+const MAX_REGION = 0.7
+/** Stands in for "no sea", because shaders cannot rely on infinity. */
+const DRY = -1e6
+/** Stands in for infinity in the other direction. */
+const HUGE = 1e6
+/** Top of the drawn air, in Mars radii. */
+const AIR_TOP = 1.05
+const UNROLL_SECONDS = 1.3
+const BLAST_SECONDS = 2.2
+/** A press that moves less than this many pixels is a click, not a drag. */
+const CLICK_SLOP = 6
+const HALF_FOV = Math.tan(20 * DEG)
+
+/** Part of the canvas not covered by the panel and footer. Matches styles.css. */
+function openArea(w: number, h: number) {
+  const left = w > 640 ? 280 : 0
+  const top = w > 640 ? 0 : h * 0.44
+  const bottom = 44
+  return { left, top, bottom, width: Math.max(w - left, 1), height: Math.max(h - top - bottom, 1) }
+}
+
+export interface Reading {
+  lonDeg: number
+  latDeg: number
+  /** Height of the ground, or of the ice on it. */
+  elevation: number
+  /** Water above the ground, in metres. */
+  depth: number
+  /** Ice thickness, in metres. */
+  ice: number
+}
+
+/** Draws the planet. Knows nothing about React or the control panel. */
+export class Globe {
+  readonly controls: MapControls
+  onReading: (reading: Reading | null) => void = () => {}
+  onView: (view: ViewState) => void = () => {}
+  onStrike: (at: LonLat) => void = () => {}
+
+  private readonly canvas: HTMLCanvasElement
+  private readonly renderer: WebGLRenderer
+  private readonly scene = new Scene()
+  private readonly camera = new PerspectiveCamera(40, 1, 0.01, 20)
+  private readonly geometry = chunkGeometry()
+  private readonly chunks = new Float32Array(MAX_CHUNKS * 4)
+  private readonly chunkAttribute = new InstancedBufferAttribute(this.chunks, 4)
+  private readonly material: RawShaderMaterial
+  private readonly air = new ShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: airVertex,
+    fragmentShader: airFragment,
+    uniforms: { uColor: { value: new Color() }, uStrength: { value: 0 }, uTop: { value: AIR_TOP } },
+    side: BackSide,
+    transparent: true,
+    depthWrite: false,
+  })
+  private readonly airMesh = new Mesh(new SphereGeometry(AIR_TOP, 96, 64), this.air)
+  private readonly magnetosphere = new Magnetosphere()
+  private readonly labels: { element: HTMLElement; at: LonLat }[] = []
+  private readonly labelLayer: HTMLElement
+  private showField = false
+  private readonly resize: ResizeObserver
+  private readonly abort = new AbortController()
+  private map: Planet | null = null
+  private readonly whole = new PlanetSurface()
+  private region: RegionSurface | null = null
+  /** Lowest real elevation in the open region, in metres. */
+  private regionFloor = 0
+  /** Planet view to return to when the region closes. */
+  private planetPose: Pose | null = null
+  private flat = false
+  /** 0 is a globe, 1 is fully unrolled. */
+  private unroll = 0
+  private selecting = false
+  private selectionCentre: LonLat | null = null
+  private aiming = false
+  /** Radius of the crater the next strike would make, in Mars radii. */
+  private aimRadius = 0
+  private press: { x: number; y: number } | null = null
+  private blastStart: number | null = null
+  private terrainVersion = -1
+  private exaggeration = 5
+  private pointer: { x: number; y: number } | null = null
+  private frame = 0
+  private lastTime = 0
+  private slowFrames = 0
+  private maxCellPixels = 5
+
+  constructor(canvas: HTMLCanvasElement, labelLayer: HTMLElement) {
+    this.canvas = canvas
+    this.labelLayer = labelLayer
+    this.renderer = new WebGLRenderer({ canvas, antialias: true })
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setClearColor(new Color('#0d0b0a'))
+    this.material = new RawShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader: terrainVertex,
+      fragmentShader: terrainFragment,
+      uniforms: {
+        uHeights: { value: null },
+        uGrid: { value: new Vector2(1, 1) },
+        uExaggeration: { value: this.exaggeration },
+        uRadiusM: { value: MARS_RADIUS_M },
+        uSun: { value: new Vector3(1, 0, 0) },
+        uColorMode: { value: 0 },
+        uClimate: { value: new Vector3() },
+        uFreezes: { value: false },
+        uPlants: { value: new Vector2(HUGE, HUGE) },
+        uAurora: { value: new Vector4() },
+        uHaze: { value: new Vector4() },
+        uCurve: { value: 1 },
+        uCentre: { value: new Vector2() },
+        uRegion: { value: 0 },
+        uBase: { value: 0 },
+        uSelection: { value: new Vector3() },
+        uAim: { value: new Vector3() },
+        uBlast: { value: new Vector4() },
+        uIce: { value: null },
+        uIceRows: { value: 0 },
+        uIceLoss: { value: new Vector2() },
+        uSea: { value: DRY },
+      },
+    })
+    this.geometry.setAttribute('aChunk', this.chunkAttribute)
+    const mesh = new Mesh(this.geometry, this.material)
+    mesh.frustumCulled = false
+    this.airMesh.position.set(0, 0, -1)
+    this.scene.add(mesh, this.airMesh, this.magnetosphere.group)
+
+    this.controls = new MapControls(canvas, this.camera, this.invalidate)
+    this.resize = new ResizeObserver(this.onResize)
+    this.resize.observe(canvas)
+    const signal = this.abort.signal
+    const track = (e: PointerEvent) => {
+      const box = canvas.getBoundingClientRect()
+      this.pointer = { x: e.clientX - box.left, y: e.clientY - box.top }
+      this.invalidate()
+    }
+    canvas.addEventListener('pointermove', track, { signal })
+    canvas.addEventListener('pointerdown', track, { signal })
+    canvas.addEventListener('pointerdown', this.startSelection, { signal })
+    canvas.addEventListener('pointermove', this.dragSelection, { signal })
+    canvas.addEventListener('pointerup', this.finishSelection, { signal })
+    canvas.addEventListener('pointercancel', () => this.setSelecting(false), { signal })
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        // A second finger means a pinch, which must not fire.
+        const plain = e.isPrimary && e.button === 0 && !e.shiftKey && !e.ctrlKey
+        this.press = plain ? { x: e.clientX, y: e.clientY } : null
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'pointerup',
+      (e) => {
+        const from = this.press
+        this.press = null
+        if (!this.aiming || !from) return
+        if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < CLICK_SLOP) this.strike(this.pick())
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.aiming && e.key === 'Enter' && !e.repeat) this.strike(this.target())
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'pointerleave',
+      (e) => {
+        // A finger always "leaves" when lifted; keep its last reading on screen.
+        if (e.pointerType === 'touch') return
+        this.pointer = null
+        this.onReading(null)
+        this.invalidate()
+      },
+      { signal },
+    )
+  }
+
+  get maxTextureSize() {
+    return this.renderer.capabilities.maxTextureSize
+  }
+
+  setPlanet(planet: Planet) {
+    const u = this.material.uniforms
+    u.uHeights.value?.dispose()
+    u.uIce.value?.dispose()
+    const { data, width, height } = planet.base
+    u.uHeights.value = gridTexture(data, width, height)
+    u.uIce.value = gridTexture(planet.ice, width, planet.iceRows * 2)
+    u.uIceRows.value = planet.iceRows
+    u.uGrid.value.set(width, height)
+    this.map = planet
+    this.terrainVersion = planet.version
+    this.refreshPlanet()
+  }
+
+  /** Call after the planet's ice or sea has changed. */
+  private refreshPlanet() {
+    if (!this.map) return
+    const u = this.material.uniforms
+    if (this.terrainVersion !== this.map.version) {
+      this.terrainVersion = this.map.version
+      u.uHeights.value.needsUpdate = true
+      u.uIce.value.needsUpdate = true
+      this.measureRegion()
+    }
+    u.uIceLoss.value.fromArray(this.map.loss)
+    u.uSea.value = Math.max(DRY, this.map.seaLevel)
+    this.invalidate()
+  }
+
+  /** Shows the result of a simulation run. */
+  setWorld(world: World, field: MagneticField) {
+    const u = this.material.uniforms
+    const { climate, pressure, plants } = world
+    u.uClimate.value.set(climate.equator, climate.pole, LAPSE)
+    u.uFreezes.value = world.freezes
+    u.uPlants.value.set(
+      clamp(plants.minTemperature, -HUGE, HUGE),
+      clamp(plants.maxHeight, -HUGE, HUGE),
+    )
+    // Drawn thickness only roughly follows pressure, to keep the ground visible.
+    const thickness = Math.min(1, Math.sqrt(pressure / 1000))
+    const sky = skyColor(pressure)
+    u.uHaze.value.set(...sky, thickness * 0.14)
+    this.air.uniforms.uColor.value.setRGB(...sky)
+    this.air.uniforms.uStrength.value = pressure > 0 ? 0.25 + 0.75 * thickness : 0
+
+    const poles = magneticPoles(field)
+    const hasPoles = field.method === 'core' && field.strength > 0
+    const axis = direction(poles.north)
+    u.uAurora.value.set(axis.x, axis.y, axis.z, hasPoles && pressure > 0.1 ? auroraAngle(field.strength) : 0)
+    this.magnetosphere.setField(field)
+    this.setLabels(
+      hasPoles
+        ? [
+            ['N', 'Magnetic north pole', 'pole north', poles.north],
+            ['S', 'Magnetic south pole', 'pole south', poles.south],
+            ['', 'Geographic north pole', 'pole', { lon: 0, lat: Math.PI / 2 }],
+            ['', 'Geographic south pole', 'pole', { lon: 0, lat: -Math.PI / 2 }],
+          ]
+        : [],
+    )
+    this.refreshPlanet()
+  }
+
+  private setLabels(labels: [text: string, title: string, className: string, at: LonLat][]) {
+    this.labelLayer.replaceChildren()
+    this.labels.length = 0
+    for (const [text, title, className, at] of labels) {
+      const element = document.createElement('div')
+      element.className = className
+      element.textContent = text
+      element.title = title
+      element.setAttribute('role', 'img')
+      element.setAttribute('aria-label', title)
+      this.labelLayer.append(element)
+      this.labels.push({ element, at })
+    }
+  }
+
+  /** Shows field lines and the solar wind around the globe. */
+  setShowField(on: boolean) {
+    this.showField = on
+    if (on && this.viewKind === 'globe') {
+      this.controls.moveTo({ distance: Math.max(5, this.controls.goal.distance) })
+    }
+    this.invalidate()
+  }
+
+  setExaggeration(value: number) {
+    this.exaggeration = value
+    this.material.uniforms.uExaggeration.value = value
+    this.invalidate()
+  }
+
+  setColorMode(mode: ColorMode) {
+    this.material.uniforms.uColorMode.value = ['natural', 'elevation', 'temperature'].indexOf(mode)
+    this.invalidate()
+  }
+
+  get viewKind(): ViewKind {
+    return this.region ? 'region' : this.flat ? 'map' : 'globe'
+  }
+
+  private get surface(): Surface {
+    return this.region ?? this.whole
+  }
+
+  /** Shows the whole planet as a globe or as a flat map. */
+  showPlanet(flat: boolean) {
+    const changed = this.flat !== flat
+    this.flat = flat
+    this.selecting = false
+    this.closeRegion()
+    this.updateLimits()
+    if (changed) {
+      const { distance } = this.controls.goal
+      // From far away, show everything. Close up, stay on the same place.
+      const whole = flat ? distance > 1.8 : distance > 3.2
+      this.controls.moveTo({
+        tilt: 0,
+        heading: 0,
+        ...(whole && (flat ? { y: 0, distance: Infinity } : { distance: 3.2 })),
+      })
+    }
+    this.changed()
+  }
+
+  /** Opens a square area as a flat tile. */
+  openRegion(centre: LonLat, half: number) {
+    if (!this.map) return
+    this.planetPose ??= { ...this.controls.goal }
+    const region = new RegionSurface(centre, clamp(half, MIN_REGION, MAX_REGION))
+    this.region = region
+    this.measureRegion()
+    this.selecting = false
+    this.updateLimits()
+    const distance = region.half * 4
+    this.controls.jumpTo({ x: 0, y: 0, distance, tilt: 0, heading: 0 })
+    this.controls.moveTo({ tilt: 50 * DEG })
+    this.changed()
+  }
+
+  /** Finds how deep the open region's side walls must go. */
+  private measureRegion() {
+    const { region, map } = this
+    if (!region || !map) return
+    this.regionFloor = Infinity
+    const N = 128
+    for (let i = 0; i <= N * (N + 2); i++) {
+      const u = (((i % (N + 1)) / N) * 2 - 1) * region.half
+      const v = ((Math.floor(i / (N + 1)) / N) * 2 - 1) * region.half
+      const { lon, lat } = region.toLonLat(u, v)
+      this.regionFloor = Math.min(this.regionFloor, map.bed(lon, lat))
+    }
+  }
+
+  /** Opens the area in the middle of the screen. */
+  openRegionHere() {
+    if (this.region) return
+    const { x, y, distance } = this.controls.goal
+    this.openRegion({ lon: x, lat: y }, distance * 0.25)
+  }
+
+  setSelecting(on: boolean) {
+    this.selecting = on && !this.region
+    if (on) this.aiming = false
+    this.changed()
+  }
+
+  /** While on, a click drops a meteor and a ring shows the crater's size. */
+  setAiming(on: boolean) {
+    this.aiming = on
+    if (on) this.selecting = false
+    this.changed()
+  }
+
+  setAimRadius(metres: number) {
+    this.aimRadius = metres / MARS_RADIUS_M
+    this.invalidate()
+  }
+
+  /** Place the next strike would hit: under the pointer, or mid-screen without one. */
+  private target(): LonLat | null {
+    if (this.pointer) return this.pick()
+    const { x, y } = this.controls.pose
+    return this.region ? this.region.toLonLat(x, y) : { lon: x, lat: y }
+  }
+
+  private strike(at: LonLat | null) {
+    if (!at) return
+    this.material.uniforms.uBlast.value.set(at.lon, at.lat, this.aimRadius, 0)
+    this.blastStart = performance.now()
+    this.onStrike(at)
+    this.invalidate()
+  }
+
+  flyTo(place: LonLat, distance: number) {
+    // The flat map smears the poles, so polar places open as a region instead.
+    if (this.flat && Math.abs(place.lat) > 75 * DEG) {
+      this.openRegion(place, distance * 0.35)
+      return
+    }
+    this.showPlanet(this.flat)
+    this.controls.moveTo({ x: place.lon, y: place.lat, distance, tilt: 0, heading: 0 })
+  }
+
+  private closeRegion() {
+    if (!this.region) return
+    this.region = null
+    this.updateLimits()
+    if (this.planetPose) this.controls.jumpTo(this.planetPose)
+    this.planetPose = null
+  }
+
+  private changed() {
+    const { region } = this
+    this.controls.enabled = !this.selecting
+    this.selectionCentre = null
+    this.material.uniforms.uSelection.value.z = 0
+    this.onView({
+      kind: this.viewKind,
+      selecting: this.selecting,
+      aiming: this.aiming,
+      region: region && {
+        lonDeg: region.centre.lon / DEG,
+        latDeg: region.centre.lat / DEG,
+        widthKm: (region.half * 2 * MARS_RADIUS_M) / 1000,
+      },
+    })
+    this.invalidate()
+  }
+
+  private updateLimits() {
+    // Distance at which the whole flat map fits in the open part of the screen.
+    const { width, height } = openArea(this.canvas.clientWidth, this.canvas.clientHeight)
+    const short = Math.min(width, height)
+    const fit = (1.05 / HALF_FOV) * Math.max((Math.PI * short) / width, ((Math.PI / 2) * short) / height)
+    const half = this.region?.half
+    const limits: Limits = half
+      ? { wrap: false, maxX: half, maxY: half, minDistance: Math.min(0.03, half), maxDistance: half * 10 }
+      : {
+          wrap: true,
+          maxX: Infinity,
+          maxY: 89.5 * DEG,
+          minDistance: 0.03,
+          maxDistance: this.flat ? fit : 6,
+        }
+    this.controls.limits = limits
+  }
+
+  private startSelection = (e: PointerEvent) => {
+    if (!this.selecting) return
+    this.canvas.setPointerCapture(e.pointerId)
+    this.selectionCentre = this.pick()
+  }
+
+  private selectionHalf() {
+    const at = this.selectionCentre && this.pick()
+    if (!at) return null
+    const { u, v } = toTile(this.selectionCentre!, at)
+    return Math.max(Math.abs(u), Math.abs(v))
+  }
+
+  private dragSelection = () => {
+    const half = this.selectionHalf()
+    if (half === null) return
+    const { lon, lat } = this.selectionCentre!
+    this.material.uniforms.uSelection.value.set(lon, lat, clamp(half, MIN_REGION, MAX_REGION))
+    this.invalidate()
+  }
+
+  private finishSelection = () => {
+    const centre = this.selectionCentre
+    if (!centre) return
+    const drawn: number = this.material.uniforms.uSelection.value.z
+    const half = this.selectionHalf() ?? drawn
+    // A plain tap opens an area sized to the current zoom.
+    const tapped = half < this.controls.pose.distance * 0.01
+    this.openRegion(centre, tapped ? this.controls.pose.distance * 0.25 : half)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame)
+    this.abort.abort()
+    this.resize.disconnect()
+    this.controls.dispose()
+    this.material.uniforms.uHeights.value?.dispose()
+    this.material.uniforms.uIce.value?.dispose()
+    this.magnetosphere.dispose()
+    this.airMesh.geometry.dispose()
+    this.air.dispose()
+    this.labelLayer.replaceChildren()
+    this.geometry.dispose()
+    this.material.dispose()
+    this.renderer.dispose()
+  }
+
+  /** Draws only when something changed, which saves battery. */
+  private invalidate = () => {
+    if (!this.frame) this.frame = requestAnimationFrame(this.render)
+  }
+
+  private onResize = () => {
+    const { clientWidth: w, clientHeight: h } = this.canvas
+    if (!w || !h) return
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    // Fit the planet in the open part of the screen, and centre it there.
+    const open = openArea(w, h)
+    this.camera.fov = (2 * Math.atan((HALF_FOV * h) / Math.min(open.width, open.height))) / DEG
+    this.camera.setViewOffset(w, h, -open.left / 2, (open.bottom - open.top) / 2, w, h)
+    this.updateLimits()
+    this.controls.moveTo({})
+    this.invalidate()
+  }
+
+  private render = (time: number) => {
+    this.frame = 0
+    const gap = time - this.lastTime
+    this.lastTime = time
+    const map = this.map
+    if (!map) return
+    const seconds = Math.min(gap, 50) / 1000
+    const instant = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const unrolling = this.stepUnroll(seconds, instant)
+    const moving = this.controls.step(seconds, instant) || unrolling
+    this.aimCamera(map)
+    this.updateView(map)
+    const fieldShown = this.magnetosphere.group.visible
+    this.magnetosphere.update(this.whole.centreLon, instant ? 0 : time / 1000)
+    const under = this.pick()
+    const aim = this.aiming ? (this.pointer ? under : this.target()) : null
+    if (aim) this.material.uniforms.uAim.value.set(aim.lon, aim.lat, this.aimRadius)
+    else this.material.uniforms.uAim.value.z = 0
+    const blasting = this.stepBlast(instant)
+    this.renderer.render(this.scene, this.camera)
+    this.placeLabels(map)
+    this.updateReading(map, under)
+    if (moving) this.adaptDetail(gap)
+    if (moving || blasting || (fieldShown && !instant)) this.invalidate()
+  }
+
+  private stepBlast(instant: boolean): boolean {
+    if (this.blastStart === null) return false
+    const age = (performance.now() - this.blastStart) / 1000 / BLAST_SECONDS
+    const over = instant || age >= 1
+    if (over) this.blastStart = null
+    const blast = this.material.uniforms.uBlast.value
+    if (over) blast.z = 0
+    blast.w = Math.min(age, 1)
+    return !over
+  }
+
+  private stepUnroll(seconds: number, instant: boolean): boolean {
+    const goal = this.flat ? 1 : 0
+    const step = instant || this.region ? 1 : seconds / UNROLL_SECONDS
+    this.unroll += clamp(goal - this.unroll, -step, step)
+    const t = this.unroll
+    const curve = 1 - t * t * (3 - 2 * t)
+    this.whole.curve = curve < 1e-3 ? 0 : curve
+    this.controls.curve = this.surface.curve
+    return this.unroll !== goal
+  }
+
+  private aimCamera(map: Planet) {
+    const { surface, controls, exaggeration } = this
+    const { x, y, distance } = controls.pose
+    let at = { u: x, v: y }
+    if (!this.region) {
+      // Keep the camera near the middle of the map, so its edge stays far away.
+      // Moving in whole grid cells stops the terrain from shimmering. When the
+      // map's edge is in view it has to move smoothly instead.
+      const cell = Math.PI / CHUNK_CELLS
+      const smooth = this.whole.curve < 1 && distance > 1
+      this.whole.centreLon = smooth ? x : Math.round(x / cell) * cell
+      at = this.whole.fromLonLat({ lon: x, lat: y })
+    }
+    controls.aim(surface.curve, at.u, at.v, terrainHeight(surface, map, exaggeration, at.u, at.v))
+
+    // Never let the camera go underground.
+    const p = this.camera.position
+    const { u, v, h } = locate(surface.curve, p)
+    if (!surface.contains(u, v)) return
+    const floor = terrainHeight(surface, map, exaggeration, u, v) + 0.004
+    if (h < floor) p.addScaledVector(frameAt(surface.curve, u, v).up, floor - h)
+  }
+
+  /** Moves the pole markers to where the poles are on screen. */
+  private placeLabels(map: Planet) {
+    const { surface, camera, canvas } = this
+    for (const { element, at } of this.labels) {
+      const { u, v } = surface.fromLonLat(at)
+      const p = place(surface.curve, u, v, terrainHeight(surface, map, this.exaggeration, u, v))
+      const { up } = frameAt(surface.curve, u, v)
+      const facing = up.dot(camera.position.clone().sub(p)) > 0
+      // Slightly loose, because rounding can put a pole just past the map's edge.
+      const inside = surface.contains(u * (1 - 1e-9), v * (1 - 1e-9))
+      p.project(camera)
+      const shown = facing && inside && Math.abs(p.x) < 1 && Math.abs(p.y) < 1
+      element.hidden = !shown
+      const x = ((p.x + 1) / 2) * canvas.clientWidth
+      const y = ((1 - p.y) / 2) * canvas.clientHeight
+      element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+    }
+  }
+
+  private updateView(map: Planet) {
+    const { camera, controls, surface, region } = this
+    const scale = this.exaggeration / MARS_RADIUS_M
+    const low = map.min * scale
+    const high = map.max * scale
+    camera.near = Math.max(0.001, (locate(surface.curve, camera.position).h - high) * 0.5)
+    const isGlobe = surface.curve === 1
+    this.airMesh.visible = isGlobe
+    this.magnetosphere.group.visible = isGlobe && this.showField
+    // Field lines come closer to the camera than the ground does.
+    if (this.magnetosphere.group.visible) camera.near = Math.min(camera.near, 0.02)
+    camera.far = camera.position.length() + 6
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+
+    const u = this.material.uniforms
+    u.uCurve.value = surface.curve
+    u.uRegion.value = region?.half ?? 0
+    if (region) {
+      u.uCentre.value.set(region.centre.lon, region.centre.lat)
+      u.uBase.value = this.regionFloor * scale - region.half * 0.12
+    } else u.uCentre.value.set(this.whole.centreLon, 0)
+
+    // Light comes from the upper left of north, the usual map convention.
+    const at = region ? { u: 0, v: 0 } : surface.fromLonLat({ lon: controls.pose.x, lat: controls.pose.y })
+    const { east, north, up } = frameAt(surface.curve, at.u, at.v)
+    u.uSun.value.copy(up).addScaledVector(north, 0.6).addScaledVector(east, -0.8).normalize()
+
+    const frustum = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    this.geometry.instanceCount = selectChunks(
+      {
+        surface,
+        camera: camera.position,
+        frustum,
+        pixelsPerRadian: this.canvas.clientHeight / (2 * Math.tan((camera.fov * DEG) / 2)),
+        maxCellPixels: this.maxCellPixels,
+        dataCell: Math.PI / map.base.height,
+        low,
+        high,
+      },
+      this.chunks,
+    )
+    this.chunkAttribute.needsUpdate = true
+  }
+
+  /** Place under the pointer, or null if it points at space. */
+  private pick(): LonLat | null {
+    if (!this.pointer || !this.map) return null
+    const x = (this.pointer.x / this.canvas.clientWidth) * 2 - 1
+    const y = 1 - (this.pointer.y / this.canvas.clientHeight) * 2
+    const { camera, surface } = this
+    const dir = new Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize()
+    const hit = pickTerrain(surface, camera.position, dir, this.map, this.exaggeration)
+    return hit && surface.toLonLat(hit.u, hit.v)
+  }
+
+  private updateReading(map: Planet, hit: LonLat | null) {
+    if (!this.pointer) return
+    this.onReading(
+      hit && {
+        lonDeg: hit.lon / DEG,
+        latDeg: hit.lat / DEG,
+        elevation: map.ground(hit.lon, hit.lat),
+        depth: Math.max(0, map.seaLevel - map.ground(hit.lon, hit.lat)),
+        ice: map.iceLeft(hit.lon, hit.lat),
+      },
+    )
+  }
+
+  /** On slow devices, trades sharpness for smooth movement. */
+  private adaptDetail(gap: number) {
+    if (gap > 250) return // first frame after a pause
+    this.slowFrames = gap > 40 ? this.slowFrames + 1 : Math.max(0, this.slowFrames - 1)
+    if (this.slowFrames < 20 || this.maxCellPixels >= 20) return
+    this.slowFrames = 0
+    this.maxCellPixels *= 2
+    this.renderer.setPixelRatio(1)
+  }
+}
+
+function gridTexture(data: Int16Array, width: number, height: number) {
+  const texture = new DataTexture(
+    data as Int16Array<ArrayBuffer>,
+    width,
+    height,
+    RedIntegerFormat,
+    ShortType,
+  )
+  texture.internalFormat = 'R16I'
+  texture.minFilter = texture.magFilter = NearestFilter
+  texture.unpackAlignment = 2
+  texture.needsUpdate = true
+  return texture
+}
+
+/** A square grid with a skirt around its edge, reused for every chunk. */
+function chunkGeometry() {
+  const n = CHUNK_CELLS
+  const side = n + 3
+  const positions = new Float32Array(side * side * 3)
+  let k = 0
+  for (let j = 0; j < side; j++) {
+    for (let i = 0; i < side; i++) {
+      const x = Math.min(n, Math.max(0, i - 1))
+      const y = Math.min(n, Math.max(0, j - 1))
+      const skirt = i === 0 || j === 0 || i === side - 1 || j === side - 1
+      positions.set([x / n, y / n, skirt ? 1 : 0], k)
+      k += 3
+    }
+  }
+  const index: number[] = []
+  for (let j = 0; j < side - 1; j++) {
+    for (let i = 0; i < side - 1; i++) {
+      const a = j * side + i
+      index.push(a, a + 1, a + side, a + 1, a + side + 1, a + side)
+    }
+  }
+  const geometry = new InstancedBufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(positions, 3))
+  geometry.setIndex(index)
+  return geometry
+}

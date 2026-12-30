@@ -1,2 +1,43 @@
 # Terraforming-Mars
-Interactive web map for terraforming mars. 
+Interactive web map for terraforming mars.
+
+See [PLAN.md](PLAN.md) for the design and phases. Phases 1 to 5 (globe, flat views, water and ice, magnetic field, air and plants, craters) are built.
+
+## Run it
+
+Needs Node 22.18 or newer.
+
+```
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173.
+
+- **Move:** drag, or arrow keys
+- **Zoom:** wheel, pinch, or + and −
+- **Tilt and turn:** right-drag, or Shift + drag
+- **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw region* lets you choose the area: press at its center and drag outward.
+- **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes.
+- **Magnetic field:** restart the core or add an orbital shield, move the magnetic poles, and show the field lines and solar wind.
+- **Air and plants:** change the air pressure and plant cover, and color the map by temperature.
+- **Meteor strikes:** press *Aim at Mars*, then click. Dragging still moves the map. Enter strikes the center of the view, and Escape stops aiming.
+- **Modes:** *Sandbox* has no limits. *Realistic* uses only the water and CO2 Mars is known to have, and adds a timeline.
+
+The climate model is simplified. PLAN.md lists which numbers are published and which are estimates.
+
+## Publish it
+
+`.github/workflows/pages.yml` tests, builds and publishes the site to GitHub Pages on every push to `main`.
+
+One-time setup: in the repository on GitHub, open **Settings > Pages** and set **Source** to **GitHub Actions**. The site then appears at `https://<owner>.github.io/<repository>/`.
+
+## Other commands
+
+- `npm test` runs the tests, including checks against published landing-site elevations.
+- `npm run build` makes the static site in `dist/`.
+- `npm run data` rebuilds `public/data/`. Only needed to change the map resolution. First download the 2.1 GB [USGS source file](https://astrogeology.usgs.gov/search/map/mars_mgs_mola_dem_463m) into `data/raw/`.
+
+Elevation data: NASA Mars Global Surveyor MOLA, via USGS Astrogeology.
+
+Ice thickness is an estimate made from the terrain (see `scripts/build-ice.ts`), scaled to radar volumes: 821,000 km³ in the north ([Putzig et al. 2009](https://repository.si.edu/bitstream/handle/10088/8400/200915.pdf)) and 1.6 million km³ in the south ([Plaut et al. 2007](https://sci.esa.int/web/mars-express/-/41029-plaut-j-et-al-2007)).

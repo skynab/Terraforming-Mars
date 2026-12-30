@@ -1,0 +1,45 @@
+export const degrees = (v: number, pos: string, neg: string) =>
+  `${Math.abs(v).toFixed(2)}° ${v >= 0 ? pos : neg}`
+
+const minus = (text: string) => text.replace('-', '−')
+const grouped = (v: number, digits = 0) =>
+  v.toLocaleString('en-US', { maximumFractionDigits: digits })
+
+export const metres = (v: number) => `${minus(grouped(Math.round(v)))} m`
+
+export const cubicKm = (v: number) =>
+  v >= 1e6 ? `${(v / 1e6).toFixed(v < 1e7 ? 2 : 1)} million km³` : `${grouped(Math.round(v))} km³`
+
+export const percent = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`
+
+export const celsius = (kelvin: number) => `${minus((kelvin - 273.15).toFixed(0))} °C`
+
+export const millibar = (v: number) => `${v < 100 ? v.toFixed(1) : grouped(v)} mbar`
+
+export const nanotesla = (v: number) => `${grouped(v)} nT`
+
+export function years(v: number): string {
+  if (v === 0) return 'Now'
+  if (v >= 1e12) return 'over a trillion years'
+  if (v >= 1e9) return `${grouped(v / 1e9, 1)} billion years`
+  if (v >= 1e6) return `${grouped(v / 1e6, v < 1e7 ? 1 : 0)} million years`
+  return `${grouped(v)} years`
+}
+
+export const dose = (v: number) =>
+  v >= 1 ? `${grouped(v, v < 10 ? 1 : 0)} mSv/year` : v >= 0.01 ? `${v.toFixed(2)} mSv/year` : 'under 0.01 mSv/year'
+
+export const lossRate = (kgPerSecond: number) => {
+  const g = kgPerSecond * 1000
+  return `${grouped(g, g < 10 ? 1 : 0)} g/s`
+}
+
+export const km = (m: number) => `${grouped(m / 1000, m < 10_000 ? 1 : 0)} km`
+
+/** Energy as megatons of TNT. */
+export function megatons(joules: number): string {
+  const mt = joules / 4.184e15
+  if (mt >= 1e9) return `${grouped(mt / 1e9, 1)} billion Mt`
+  if (mt >= 1e6) return `${grouped(mt / 1e6, 1)} million Mt`
+  return `${grouped(Number(mt.toPrecision(3)))} Mt`
+}
