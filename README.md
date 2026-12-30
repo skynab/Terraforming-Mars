@@ -1,7 +1,7 @@
 # Terraforming-Mars
 Interactive web map for terraforming mars.
 
-See [PLAN.md](PLAN.md) for the design and phases. Phases 1 to 3 (globe, flat views, water and ice) are built.
+See [PLAN.md](PLAN.md) for the design and phases. Phases 1 to 4 (globe, flat views, water and ice, magnetic field, air and plants) are built.
 
 ## Run it
 
@@ -17,8 +17,13 @@ Then open http://localhost:5173.
 - **Move:** drag, or arrow keys
 - **Zoom:** wheel, pinch, or + and −
 - **Tilt and turn:** right-drag, or Shift + drag
-- **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw a region* lets you choose the area: press at its center and drag outward.
+- **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw region* lets you choose the area: press at its center and drag outward.
 - **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes.
+- **Magnetic field:** restart the core or add an orbital shield, move the magnetic poles, and show the field lines and solar wind.
+- **Air and plants:** change the air pressure and plant cover, and color the map by temperature.
+- **Modes:** *Sandbox* has no limits. *Realistic* uses only the water and CO2 Mars is known to have, and adds a timeline.
+
+The climate model is simplified. PLAN.md lists which numbers are published and which are estimates.
 
 ## Other commands
 

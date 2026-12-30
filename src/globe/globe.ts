@@ -1,4 +1,5 @@
 import {
+  BackSide,
   BufferAttribute,
   Color,
   DataTexture,
@@ -13,28 +14,38 @@ import {
   RawShaderMaterial,
   RedIntegerFormat,
   Scene,
+  ShaderMaterial,
+  SphereGeometry,
   ShortType,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
 } from 'three'
 import { MARS_RADIUS_M } from '../data/heightmap.ts'
+import { LAPSE, skyColor } from '../sim/climate.ts'
+import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import type { Planet } from '../sim/planet.ts'
+import type { World } from '../sim/world.ts'
 import { MapControls, type Limits, type Pose } from './controls.ts'
 import { DEG, clamp, toTile, type LonLat } from './geo.ts'
+import { Magnetosphere, direction } from './magnetosphere.ts'
 import { CHUNK_CELLS, MAX_CHUNKS, selectChunks } from './quadtree.ts'
-import { terrainFragment, terrainVertex } from './shaders.ts'
+import { airFragment, airVertex, terrainFragment, terrainVertex } from './shaders.ts'
 import {
   PlanetSurface,
   RegionSurface,
   frameAt,
   locate,
   pickTerrain,
+  place,
   terrainHeight,
   type Surface,
 } from './surface.ts'
 
 export type ViewKind = 'globe' | 'map' | 'region'
+
+export type ColorMode = 'natural' | 'elevation' | 'temperature'
 
 export interface ViewState {
   kind: ViewKind
@@ -48,8 +59,20 @@ const MIN_REGION = 0.02
 const MAX_REGION = 0.7
 /** Stands in for "no sea", because shaders cannot rely on infinity. */
 const DRY = -1e6
+/** Stands in for infinity in the other direction. */
+const HUGE = 1e6
+/** Top of the drawn air, in Mars radii. */
+const AIR_TOP = 1.05
 const UNROLL_SECONDS = 1.3
 const HALF_FOV = Math.tan(20 * DEG)
+
+/** Part of the canvas not covered by the panel and footer. Matches styles.css. */
+function openArea(w: number, h: number) {
+  const left = w > 640 ? 280 : 0
+  const top = w > 640 ? 0 : h * 0.44
+  const bottom = 44
+  return { left, top, bottom, width: Math.max(w - left, 1), height: Math.max(h - top - bottom, 1) }
+}
 
 export interface Reading {
   lonDeg: number
@@ -76,6 +99,20 @@ export class Globe {
   private readonly chunks = new Float32Array(MAX_CHUNKS * 4)
   private readonly chunkAttribute = new InstancedBufferAttribute(this.chunks, 4)
   private readonly material: RawShaderMaterial
+  private readonly air = new ShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: airVertex,
+    fragmentShader: airFragment,
+    uniforms: { uColor: { value: new Color() }, uStrength: { value: 0 }, uTop: { value: AIR_TOP } },
+    side: BackSide,
+    transparent: true,
+    depthWrite: false,
+  })
+  private readonly airMesh = new Mesh(new SphereGeometry(AIR_TOP, 96, 64), this.air)
+  private readonly magnetosphere = new Magnetosphere()
+  private readonly labels: { element: HTMLElement; at: LonLat }[] = []
+  private readonly labelLayer: HTMLElement
+  private showField = false
   private readonly resize: ResizeObserver
   private readonly abort = new AbortController()
   private map: Planet | null = null
@@ -97,8 +134,9 @@ export class Globe {
   private slowFrames = 0
   private maxCellPixels = 5
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, labelLayer: HTMLElement) {
     this.canvas = canvas
+    this.labelLayer = labelLayer
     this.renderer = new WebGLRenderer({ canvas, antialias: true })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.setClearColor(new Color('#0d0b0a'))
@@ -112,7 +150,12 @@ export class Globe {
         uExaggeration: { value: this.exaggeration },
         uRadiusM: { value: MARS_RADIUS_M },
         uSun: { value: new Vector3(1, 0, 0) },
-        uElevationColors: { value: 0 },
+        uColorMode: { value: 0 },
+        uClimate: { value: new Vector3() },
+        uFreezes: { value: false },
+        uPlants: { value: new Vector2(HUGE, HUGE) },
+        uAurora: { value: new Vector4() },
+        uHaze: { value: new Vector4() },
         uCurve: { value: 1 },
         uCentre: { value: new Vector2() },
         uRegion: { value: 0 },
@@ -127,7 +170,8 @@ export class Globe {
     this.geometry.setAttribute('aChunk', this.chunkAttribute)
     const mesh = new Mesh(this.geometry, this.material)
     mesh.frustumCulled = false
-    this.scene.add(mesh)
+    this.airMesh.position.set(0, 0, -1)
+    this.scene.add(mesh, this.airMesh, this.magnetosphere.group)
 
     this.controls = new MapControls(canvas, this.camera, this.invalidate)
     this.resize = new ResizeObserver(this.onResize)
@@ -174,11 +218,70 @@ export class Globe {
   }
 
   /** Call after the planet's ice or sea has changed. */
-  refreshPlanet() {
+  private refreshPlanet() {
     if (!this.map) return
     const u = this.material.uniforms
     u.uIceLoss.value.fromArray(this.map.loss)
     u.uSea.value = Math.max(DRY, this.map.seaLevel)
+    this.invalidate()
+  }
+
+  /** Shows the result of a simulation run. */
+  setWorld(world: World, field: MagneticField) {
+    const u = this.material.uniforms
+    const { climate, pressure, plants } = world
+    u.uClimate.value.set(climate.equator, climate.pole, LAPSE)
+    u.uFreezes.value = world.freezes
+    u.uPlants.value.set(
+      clamp(plants.minTemperature, -HUGE, HUGE),
+      clamp(plants.maxHeight, -HUGE, HUGE),
+    )
+    // Drawn thickness only roughly follows pressure, to keep the ground visible.
+    const thickness = Math.min(1, Math.sqrt(pressure / 1000))
+    const sky = skyColor(pressure)
+    u.uHaze.value.set(...sky, thickness * 0.14)
+    this.air.uniforms.uColor.value.setRGB(...sky)
+    this.air.uniforms.uStrength.value = pressure > 0 ? 0.25 + 0.75 * thickness : 0
+
+    const poles = magneticPoles(field)
+    const hasPoles = field.method === 'core' && field.strength > 0
+    const axis = direction(poles.north)
+    u.uAurora.value.set(axis.x, axis.y, axis.z, hasPoles && pressure > 0.1 ? auroraAngle(field.strength) : 0)
+    this.magnetosphere.setField(field)
+    this.setLabels(
+      hasPoles
+        ? [
+            ['N', 'Magnetic north pole', 'pole north', poles.north],
+            ['S', 'Magnetic south pole', 'pole south', poles.south],
+            ['', 'Geographic north pole', 'pole', { lon: 0, lat: Math.PI / 2 }],
+            ['', 'Geographic south pole', 'pole', { lon: 0, lat: -Math.PI / 2 }],
+          ]
+        : [],
+    )
+    this.refreshPlanet()
+  }
+
+  private setLabels(labels: [text: string, title: string, className: string, at: LonLat][]) {
+    this.labelLayer.replaceChildren()
+    this.labels.length = 0
+    for (const [text, title, className, at] of labels) {
+      const element = document.createElement('div')
+      element.className = className
+      element.textContent = text
+      element.title = title
+      element.setAttribute('role', 'img')
+      element.setAttribute('aria-label', title)
+      this.labelLayer.append(element)
+      this.labels.push({ element, at })
+    }
+  }
+
+  /** Shows field lines and the solar wind around the globe. */
+  setShowField(on: boolean) {
+    this.showField = on
+    if (on && this.viewKind === 'globe') {
+      this.controls.moveTo({ distance: Math.max(5, this.controls.goal.distance) })
+    }
     this.invalidate()
   }
 
@@ -188,8 +291,8 @@ export class Globe {
     this.invalidate()
   }
 
-  setElevationColors(on: boolean) {
-    this.material.uniforms.uElevationColors.value = on ? 1 : 0
+  setColorMode(mode: ColorMode) {
+    this.material.uniforms.uColorMode.value = ['natural', 'elevation', 'temperature'].indexOf(mode)
     this.invalidate()
   }
 
@@ -291,14 +394,10 @@ export class Globe {
   }
 
   private updateLimits() {
-    const aspect = this.camera.aspect
-    // Distance at which the whole flat map fits on screen.
-    const fit =
-      1.05 *
-      Math.max(
-        Math.PI / (HALF_FOV * Math.max(aspect, 1)),
-        Math.PI / 2 / (HALF_FOV * Math.max(1, 1 / aspect)),
-      )
+    // Distance at which the whole flat map fits in the open part of the screen.
+    const { width, height } = openArea(this.canvas.clientWidth, this.canvas.clientHeight)
+    const short = Math.min(width, height)
+    const fit = (1.05 / HALF_FOV) * Math.max((Math.PI * short) / width, ((Math.PI / 2) * short) / height)
     const half = this.region?.half
     const limits: Limits = half
       ? { wrap: false, maxX: half, maxY: half, minDistance: Math.min(0.03, half), maxDistance: half * 10 }
@@ -350,6 +449,10 @@ export class Globe {
     this.controls.dispose()
     this.material.uniforms.uHeights.value?.dispose()
     this.material.uniforms.uIce.value?.dispose()
+    this.magnetosphere.dispose()
+    this.airMesh.geometry.dispose()
+    this.air.dispose()
+    this.labelLayer.replaceChildren()
     this.geometry.dispose()
     this.material.dispose()
     this.renderer.dispose()
@@ -365,8 +468,10 @@ export class Globe {
     if (!w || !h) return
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
-    // Keep the whole planet in view on tall, narrow screens.
-    this.camera.fov = (2 * Math.atan(HALF_FOV * Math.max(1, h / w))) / DEG
+    // Fit the planet in the open part of the screen, and centre it there.
+    const open = openArea(w, h)
+    this.camera.fov = (2 * Math.atan((HALF_FOV * h) / Math.min(open.width, open.height))) / DEG
+    this.camera.setViewOffset(w, h, -open.left / 2, (open.bottom - open.top) / 2, w, h)
     this.updateLimits()
     this.controls.moveTo({})
     this.invalidate()
@@ -384,12 +489,13 @@ export class Globe {
     const moving = this.controls.step(seconds, instant) || unrolling
     this.aimCamera(map)
     this.updateView(map)
+    const fieldShown = this.magnetosphere.group.visible
+    this.magnetosphere.update(this.whole.centreLon, instant ? 0 : time / 1000)
     this.renderer.render(this.scene, this.camera)
+    this.placeLabels(map)
     this.updateReading(map)
-    if (moving) {
-      this.adaptDetail(gap)
-      this.invalidate()
-    }
+    if (moving) this.adaptDetail(gap)
+    if (moving || (fieldShown && !instant)) this.invalidate()
   }
 
   private stepUnroll(seconds: number, instant: boolean): boolean {
@@ -426,13 +532,37 @@ export class Globe {
     if (h < floor) p.addScaledVector(frameAt(surface.curve, u, v).up, floor - h)
   }
 
+  /** Moves the pole markers to where the poles are on screen. */
+  private placeLabels(map: Planet) {
+    const { surface, camera, canvas } = this
+    for (const { element, at } of this.labels) {
+      const { u, v } = surface.fromLonLat(at)
+      const p = place(surface.curve, u, v, terrainHeight(surface, map, this.exaggeration, u, v))
+      const { up } = frameAt(surface.curve, u, v)
+      const facing = up.dot(camera.position.clone().sub(p)) > 0
+      // Slightly loose, because rounding can put a pole just past the map's edge.
+      const inside = surface.contains(u * (1 - 1e-9), v * (1 - 1e-9))
+      p.project(camera)
+      const shown = facing && inside && Math.abs(p.x) < 1 && Math.abs(p.y) < 1
+      element.hidden = !shown
+      const x = ((p.x + 1) / 2) * canvas.clientWidth
+      const y = ((1 - p.y) / 2) * canvas.clientHeight
+      element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+    }
+  }
+
   private updateView(map: Planet) {
     const { camera, controls, surface, region } = this
     const scale = this.exaggeration / MARS_RADIUS_M
     const low = map.min * scale
     const high = map.max * scale
     camera.near = Math.max(0.001, (locate(surface.curve, camera.position).h - high) * 0.5)
-    camera.far = camera.position.length() + 5
+    const isGlobe = surface.curve === 1
+    this.airMesh.visible = isGlobe
+    this.magnetosphere.group.visible = isGlobe && this.showField
+    // Field lines come closer to the camera than the ground does.
+    if (this.magnetosphere.group.visible) camera.near = Math.min(camera.near, 0.02)
+    camera.far = camera.position.length() + 6
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
 

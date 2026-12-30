@@ -103,6 +103,16 @@ void main() {
 }
 `
 
+/** Temperature colours for the legend: [°C, r, g, b]. */
+export const TEMPERATURE_STOPS: [number, number, number, number][] = [
+  [-140, 60, 30, 110],
+  [-90, 50, 90, 180],
+  [-40, 120, 180, 215],
+  [0, 240, 240, 235],
+  [15, 245, 190, 90],
+  [50, 190, 50, 40],
+]
+
 /** Elevation colours, shared with the legend: [metres, r, g, b]. */
 export const ELEVATION_STOPS: [number, number, number, number][] = [
   [-8000, 48, 42, 110],
@@ -135,7 +145,12 @@ const ramp = (name: string, stops: [number, number, number, number][]) => {
 export const terrainFragment = /* glsl */ `
 ${common}
 uniform vec3 uSun;
-uniform float uElevationColors;
+uniform int uColorMode;    // 0 natural, 1 elevation, 2 temperature
+uniform vec3 uClimate;     // equator and pole temperature, cooling per metre
+uniform bool uFreezes;
+uniform vec2 uPlants;      // coldest temperature and greatest height for plants
+uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
+uniform vec4 uHaze;        // sky colour, thickness
 uniform vec3 cameraPosition;
 uniform vec3 uSelection; // longitude, latitude, half size of the area being drawn
 in vec2 vPlane;
@@ -145,6 +160,26 @@ out vec4 outColor;
 
 ${ramp('elevationColor', ELEVATION_STOPS)}
 ${ramp('surfaceColor', SURFACE_STOPS)}
+${ramp('temperatureColor', TEMPERATURE_STOPS)}
+
+// Copy of temperatureAt() in climate.ts.
+float temperatureAt(float lat, float height) {
+  return uClimate.x - (uClimate.x - uClimate.y) * pow(abs(sin(lat)), 1.5) - uClimate.z * height;
+}
+
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
 
 const vec3 ICE = vec3(0.86, 0.89, 0.92);
 
@@ -184,8 +219,21 @@ void main() {
   vec2 s = slope * max(uExaggeration, 6.0);
   vec3 n = normalize(up - east * s.x - north * s.y);
 
-  vec3 color = mix(surfaceColor(h), elevationColor(h), uElevationColors);
-  color = mix(color, ICE, smoothstep(5.0, 60.0, ground.y) * (1.0 - 0.6 * uElevationColors));
+  // Direction from the planet's centre, with longitude 0 facing +z.
+  vec3 out3 = vec3(cos(ll.y) * sin(ll.x), sin(ll.y), cos(ll.y) * cos(ll.x));
+  float temperature = temperatureAt(ll.y, max(h, uSea));
+  vec3 color = surfaceColor(h);
+  if (uColorMode == 1) color = elevationColor(h);
+  if (uColorMode == 2) color = temperatureColor(temperature - 273.15);
+  if (uColorMode == 0) {
+    // Ragged edges and patchy greens, so plants do not look painted on.
+    float patches = noise(out3 * 60.0) * 0.6 + noise(out3 * 240.0) * 0.4;
+    float grows = smoothstep(-1.5, 1.5, temperature + (patches - 0.5) * 8.0 - uPlants.x)
+      * (1.0 - smoothstep(-200.0, 200.0, h + (patches - 0.5) * 600.0 - uPlants.y));
+    vec3 green = mix(vec3(0.20, 0.33, 0.13), vec3(0.38, 0.46, 0.20), patches);
+    color = mix(color, green, grows * 0.9);
+  }
+  color = mix(color, ICE, smoothstep(5.0, 60.0, ground.y) * (uColorMode == 0 ? 1.0 : uColorMode == 1 ? 0.4 : 0.0));
   color *= 0.22 + max(dot(n, uSun), 0.0);
 
   // Water gets a flat surface with a soft glint, and a smooth shoreline.
@@ -194,9 +242,23 @@ void main() {
   if (wet > 0.0) {
     vec3 halfway = normalize(uSun + normalize(cameraPosition - vPosition));
     float glint = 0.12 * pow(max(dot(up, halfway), 0.0), 60.0);
-    vec3 water = waterColor(max(depth, 0.0)) * (0.3 + 0.9 * max(dot(up, uSun), 0.0)) + glint;
+    float frozen = uFreezes ? smoothstep(274.0, 272.0, temperature) : 0.0;
+    vec3 body = mix(waterColor(max(depth, 0.0)), vec3(0.66, 0.77, 0.84), frozen);
+    if (uColorMode == 2) body = mix(body, temperatureColor(temperature - 273.15), 0.8);
+    vec3 water = body * (0.3 + 0.9 * max(dot(up, uSun), 0.0)) + glint * (1.0 - frozen);
     color = mix(color, water, wet);
   }
+
+  if (uAurora.w > 0.0) {
+    float fromPole = acos(min(abs(dot(out3, uAurora.xyz)), 1.0));
+    float ring = exp(-pow((fromPole - uAurora.w) / 0.035, 2.0));
+    float curtain = 0.45 + 0.75 * noise(out3 * vec3(26.0, 26.0, 26.0));
+    color += vec3(0.16, 0.95, 0.48) * ring * curtain * 0.75;
+  }
+
+  // Air hides more of the ground where the view passes through it at a slant.
+  vec3 toEye = normalize(cameraPosition - vPosition);
+  color = mix(color, uHaze.rgb, 1.0 - exp(-uHaze.a / max(dot(up, toEye), 0.12)));
 
   if (uSelection.z > 0.0) {
     vec2 q = abs(toTile(uSelection.xy, ll));
@@ -205,5 +267,30 @@ void main() {
     color = mix(edge > 0.0 ? color * 0.45 : color, vec3(1.0), line);
   }
   outColor = vec4(color, 1.0);
+}
+`
+
+export const airVertex = /* glsl */ `
+out vec3 vPosition;
+void main() {
+  vec4 p = modelMatrix * vec4(position, 1.0);
+  vPosition = p.xyz;
+  gl_Position = projectionMatrix * viewMatrix * p;
+}
+`
+
+/** Glow of the air around the edge of the globe. */
+export const airFragment = /* glsl */ `
+uniform vec3 uColor;
+uniform float uStrength;
+uniform float uTop;
+in vec3 vPosition;
+out vec4 outColor;
+void main() {
+  // How close the line of sight comes to the planet's centre at (0, 0, -1).
+  vec3 dir = normalize(vPosition - cameraPosition);
+  float closest = length(cross(vec3(0.0, 0.0, -1.0) - cameraPosition, dir));
+  float a = clamp((uTop - closest) / (uTop - 1.0), 0.0, 1.0);
+  outColor = vec4(uColor, a * a * uStrength);
 }
 `

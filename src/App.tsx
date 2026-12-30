@@ -1,64 +1,58 @@
 import { useEffect, useRef, useState } from 'react'
-import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
+import { DEFAULTS, Tools, toControls, type Settings } from './Tools.tsx'
+import { degrees, metres } from './format.ts'
 import { DEG } from './globe/geo.ts'
-import { Globe, type Reading, type ViewState } from './globe/globe.ts'
-import { ELEVATION_STOPS } from './globe/shaders.ts'
+import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
+import { ELEVATION_STOPS, TEMPERATURE_STOPS } from './globe/shaders.ts'
 import { LANDMARKS } from './landmarks.ts'
-import type { Outcome, Planet } from './sim/planet.ts'
+import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
+import type { Planet } from './sim/planet.ts'
+import { simulate, type World } from './sim/world.ts'
 
 const DATA = `${import.meta.env.BASE_URL}data/`
 
-const degrees = (v: number, pos: string, neg: string) =>
-  `${Math.abs(v).toFixed(2)}° ${v >= 0 ? pos : neg}`
-
-/** Lowest slider position, just below the deepest point on Mars. */
-const DRY_LEVEL = -8200
-
-const cubicKm = (v: number) =>
-  v >= 1e6 ? `${(v / 1e6).toFixed(v < 1e7 ? 2 : 1)} million km³` : `${Math.round(v).toLocaleString('en-US')} km³`
-
-const percent = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`
-
-const metres = (v: number) => `${Math.round(v).toLocaleString('en-US').replace('-', '−')} m`
-
-const legendGradient = (() => {
-  const lo = ELEVATION_STOPS[0][0]
-  const hi = ELEVATION_STOPS[ELEVATION_STOPS.length - 1][0]
-  const stops = ELEVATION_STOPS.map(
-    ([h, r, g, b]) => `rgb(${r} ${g} ${b}) ${(((h - lo) / (hi - lo)) * 100).toFixed(1)}%`,
+const gradient = (stops: [number, number, number, number][]) => {
+  const lo = stops[0][0]
+  const hi = stops[stops.length - 1][0]
+  const parts = stops.map(
+    ([v, r, g, b]) => `rgb(${r} ${g} ${b}) ${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`,
   )
-  return `linear-gradient(to right, ${stops.join(', ')})`
-})()
+  return `linear-gradient(to right, ${parts.join(', ')})`
+}
+const LEGENDS = {
+  elevation: { background: gradient(ELEVATION_STOPS), low: '−8 km', high: '21 km' },
+  temperature: { background: gradient(TEMPERATURE_STOPS), low: '−140 °C', high: '50 °C' },
+}
 
 type Status = 'loading' | 'sharpening' | 'ready' | 'error'
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const labels = useRef<HTMLDivElement>(null)
   const globe = useRef<Globe | null>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState('')
   const [reading, setReading] = useState<Reading | null>(null)
   const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, region: null })
   const [exaggeration, setExaggeration] = useState(5)
-  const [elevationColors, setElevationColors] = useState(false)
-
+  const [colorMode, setColorMode] = useState<ColorMode>('natural')
+  const [showField, setShowField] = useState(false)
   const [planet, setPlanet] = useState<Planet | null>(null)
-  const [melt, setMelt] = useState(0)
-  const [meltwaterOnly, setMeltwaterOnly] = useState(false)
-  const [seaLevel, setSeaLevel] = useState(DRY_LEVEL)
-  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [settings, setSettings] = useState<Settings>(DEFAULTS)
+  const [world, setWorld] = useState<World | null>(null)
 
   useEffect(() => {
     if (!planet) return
-    setOutcome(planet.apply({ melt: melt / 100, sea: meltwaterOnly ? 'meltwater' : seaLevel }))
-    globe.current?.refreshPlanet()
-  }, [planet, melt, meltwaterOnly, seaLevel])
+    const next = simulate(planet, toControls(settings))
+    setWorld(next)
+    globe.current?.setWorld(next, settings.field)
+  }, [planet, settings])
 
   useEffect(() => {
     let cancelled = false
     let g: Globe
     try {
-      g = new Globe(canvas.current!)
+      g = new Globe(canvas.current!, labels.current!)
     } catch {
       setError('This browser could not start WebGL 2, which the 3D map needs.')
       setStatus('error')
@@ -90,7 +84,8 @@ export function App() {
   }, [])
 
   useEffect(() => globe.current?.setExaggeration(exaggeration), [exaggeration])
-  useEffect(() => globe.current?.setElevationColors(elevationColors), [elevationColors])
+  useEffect(() => globe.current?.setColorMode(colorMode), [colorMode])
+  useEffect(() => globe.current?.setShowField(showField), [showField])
 
   useEffect(() => {
     if (!view.selecting) return
@@ -105,6 +100,7 @@ export function App() {
     { kind: 'region', label: 'Region', open: () => globe.current?.openRegionHere() },
   ] as const
   const loaded = status === 'ready' || status === 'sharpening'
+  const legend = colorMode === 'natural' ? null : LEGENDS[colorMode]
 
   return (
     <>
@@ -114,6 +110,7 @@ export function App() {
         tabIndex={0}
         aria-label="3D map of Mars. Arrow keys move, plus and minus zoom."
       />
+      <div className="labels" ref={labels} />
       <section className="panel" aria-label="Map controls">
         <h1>Terraforming Mars</h1>
 
@@ -129,92 +126,66 @@ export function App() {
             </button>
           ))}
         </div>
-        {view.region ? (
+        {view.region && (
           <p className="note">
             {Math.round(view.region.widthKm).toLocaleString('en-US')} km wide, centered on{' '}
             {degrees(view.region.latDeg, 'N', 'S')}, {degrees(view.region.lonDeg, 'E', 'W')}
           </p>
-        ) : (
+        )}
+        <div className="pair">
           <button
             aria-pressed={view.selecting}
-            disabled={!loaded}
+            disabled={!loaded || view.kind === 'region'}
             onClick={() => globe.current?.setSelecting(!view.selecting)}
           >
-            {view.selecting ? 'Cancel drawing' : 'Draw a region'}
+            {view.selecting ? 'Cancel' : 'Draw region'}
           </button>
-        )}
-
-        <select
-          aria-label="Go to a place"
-          disabled={!loaded}
-          value=""
-          onChange={(e) => {
-            const l = LANDMARKS[Number(e.target.value)]
-            globe.current?.flyTo({ lon: l.lon * DEG, lat: l.lat * DEG }, l.distance)
-          }}
-        >
-          <option value="" disabled>
-            Go to a place…
-          </option>
-          {LANDMARKS.map((l, i) => (
-            <option key={l.name} value={i}>
-              {l.name}
+          <select
+            aria-label="Go to a place"
+            disabled={!loaded}
+            value=""
+            onChange={(e) => {
+              const l = LANDMARKS[Number(e.target.value)]
+              globe.current?.flyTo({ lon: l.lon * DEG, lat: l.lat * DEG }, l.distance)
+            }}
+          >
+            <option value="" disabled>
+              Go to…
             </option>
-          ))}
-        </select>
+            {LANDMARKS.map((l, i) => (
+              <option key={l.name} value={i}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        <fieldset className="water" disabled={!loaded}>
-          <legend>Water and ice</legend>
-          <label className="slider">
-            <span>Polar ice melted</span>
-            <output>{melt}%</output>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={melt}
-              onChange={(e) => setMelt(Number(e.target.value))}
-            />
-          </label>
-          <label className="slider">
-            <span>Sea level</span>
-            <output>{outcome && outcome.waterKm3 > 0 ? metres(outcome.seaLevel) : 'Dry'}</output>
-            <input
-              type="range"
-              min={DRY_LEVEL}
-              max={4000}
-              step={10}
-              disabled={meltwaterOnly}
-              value={meltwaterOnly ? Math.max(DRY_LEVEL, outcome?.seaLevel ?? DRY_LEVEL) : seaLevel}
-              onChange={(e) => setSeaLevel(Number(e.target.value))}
-            />
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={meltwaterOnly}
-              onChange={(e) => setMeltwaterOnly(e.target.checked)}
-            />
-            Use only water from the ice
-          </label>
-          {outcome && (
-            <dl>
-              <dt>Mars under water</dt>
-              <dd>{percent(outcome.coverage)}</dd>
-              <dt>Water in the sea</dt>
-              <dd>{cubicKm(outcome.waterKm3)}</dd>
-              <dt>If spread evenly</dt>
-              <dd>{outcome.evenDepth.toFixed(outcome.evenDepth < 100 ? 1 : 0)} m deep</dd>
-              <dt>Deepest point</dt>
-              <dd>{metres(outcome.deepest)}</dd>
-              <dt>Melted from ice</dt>
-              <dd>{cubicKm(outcome.meltwaterKm3)}</dd>
-            </dl>
-          )}
-          <p className="note">
-            Assumes water stays liquid. Today it would freeze or boil away. Ice depth is estimated.
-          </p>
-        </fieldset>
+        <div className="views" role="group" aria-label="Mode">
+          {(['sandbox', 'realistic'] as const).map((mode) => (
+            <button
+              key={mode}
+              aria-pressed={settings.mode === mode}
+              disabled={!loaded}
+              onClick={() => setSettings((s) => ({ ...s, mode }))}
+            >
+              {mode === 'sandbox' ? 'Sandbox' : 'Realistic'}
+            </button>
+          ))}
+        </div>
+        <p className="note">
+          {settings.mode === 'sandbox'
+            ? 'Change anything freely, with no limits.'
+            : 'Limited to what Mars has, and everything affects everything else.'}
+        </p>
+
+        <Tools
+          settings={settings}
+          world={world}
+          disabled={!loaded}
+          showField={showField}
+          onChange={(change) => setSettings((s) => ({ ...s, ...change }))}
+          onShowField={setShowField}
+        />
 
         <label className="slider">
           <span>Height exaggeration</span>
@@ -227,20 +198,20 @@ export function App() {
             onChange={(e) => setExaggeration(Number(e.target.value))}
           />
         </label>
-
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={elevationColors}
-            onChange={(e) => setElevationColors(e.target.checked)}
-          />
-          Color by elevation
-        </label>
-        {elevationColors && (
+        <select
+          aria-label="Map colors"
+          value={colorMode}
+          onChange={(e) => setColorMode(e.target.value as ColorMode)}
+        >
+          <option value="natural">Natural colors</option>
+          <option value="elevation">Color by elevation</option>
+          <option value="temperature">Color by temperature</option>
+        </select>
+        {legend && (
           <div className="ramp">
-            <div style={{ background: legendGradient }} />
-            <span>−8 km</span>
-            <span>21 km</span>
+            <div style={{ background: legend.background }} />
+            <span>{legend.low}</span>
+            <span>{legend.high}</span>
           </div>
         )}
       </section>

@@ -1,0 +1,152 @@
+import {
+  FREEZING,
+  PRESSURE_TODAY,
+  SCALE_HEIGHT,
+  airMass,
+  climateFor,
+  cosmicDose,
+  pressureAt,
+  pressureOf,
+  temperatureAt,
+  waterState,
+  type Climate,
+  type WaterState,
+} from './climate.ts'
+import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
+import type { Outcome, Planet } from './planet.ts'
+
+/** Dry ice at the south pole holds about as much CO2 as the air does today. */
+export const POLAR_CO2 = 6
+/** Further CO2 in soil and rock, for about 20 mbar of known reserves in all. */
+export const SOIL_CO2 = 14
+/** Lowest air pressure for normal plant growth, about 10 kPa. */
+export const PLANT_PRESSURE = 100
+/** Coldest yearly average for plants: roughly Arctic tundra. */
+export const PLANT_TEMPERATURE = FREEZING - 10
+
+const SECONDS_PER_YEAR = 3.15576e7
+
+export interface Controls {
+  /** Realistic links the controls and limits them to what Mars has. */
+  mode: 'sandbox' | 'realistic'
+  field: MagneticField
+  /** Sandbox: air pressure in millibar. */
+  pressure: number
+  /** Realistic: CO2 driven out of soil and rock, in millibar. */
+  soilCO2: number
+  /** Realistic: years since the changes were made. */
+  years: number
+  /** Share of polar ice melted, 0 to 1. */
+  melt: number
+  /** Sandbox: sea level in metres, or 'meltwater'. */
+  sea: number | 'meltwater'
+  /** Sandbox: share of dry land with plants, 0 to 1. */
+  plants: number
+}
+
+export interface World {
+  water: Outcome
+  pressure: number
+  climate: Climate
+  /** Air lost to space, in kilograms per second. */
+  lossRate: number
+  /** Cosmic ray dose at the surface, millisieverts per year. */
+  dose: number
+  /** State of most of the sea, or null when there is none. */
+  seaState: WaterState | null
+  /** Whether cold water is drawn as ice. */
+  freezes: boolean
+  plants: {
+    /** Plants grow where it is warmer than this and lower than maxHeight. */
+    minTemperature: number
+    maxHeight: number
+    /** Share of the whole planet. */
+    coverage: number
+    /** What rules plants out. Empty when they can grow. */
+    missing: string[]
+  }
+}
+
+/** Evenly spread places, used to measure plant cover and the state of the sea. */
+const SPOTS = Array.from({ length: 12_000 }, (_, i, n = 12_000) => ({
+  lat: Math.asin(1 - (2 * (i + 0.5)) / n),
+  lon: ((i * 2.399963229728653) % (2 * Math.PI)) - Math.PI,
+}))
+
+const spotCache = new WeakMap<Planet, { melt: number; ground: Float32Array; ice: Float32Array }>()
+
+function spotsOf(planet: Planet, melt: number) {
+  const cached = spotCache.get(planet)
+  if (cached?.melt === melt) return cached
+  const fresh = {
+    melt,
+    ground: Float32Array.from(SPOTS, (s) => planet.ground(s.lon, s.lat)),
+    ice: Float32Array.from(SPOTS, (s) => planet.iceLeft(s.lon, s.lat)),
+  }
+  spotCache.set(planet, fresh)
+  return fresh
+}
+
+/** Pressure left after losing air at a steady rate for some years. */
+export const pressureAfter = (start: number, lossRate: number, years: number) =>
+  Math.max(0, start - pressureOf(lossRate * years * SECONDS_PER_YEAR))
+
+/** Years until all of an atmosphere is gone at a steady rate. */
+export const yearsToLose = (pressure: number, lossRate: number) =>
+  airMass(pressure) / lossRate / SECONDS_PER_YEAR
+
+/** Runs every module in order: field, air, temperature, ice, water, plants. */
+export function simulate(planet: Planet, c: Controls): World {
+  const realistic = c.mode === 'realistic'
+  const lossRate = LOSS_TODAY * lossFactor(c.field)
+  const pressure = realistic
+    ? pressureAfter(PRESSURE_TODAY + POLAR_CO2 * c.melt + c.soilCO2, lossRate, c.years)
+    : c.pressure
+  const climate = climateFor(pressure)
+  const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
+  const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
+  const { ground, ice } = spotsOf(planet, c.melt)
+
+  const states = { frozen: 0, liquid: 0, boiling: 0 }
+  const land: number[] = []
+  SPOTS.forEach(({ lat }, i) => {
+    if (ground[i] < water.seaLevel) {
+      const t = temperatureAt(climate, lat, water.seaLevel)
+      states[waterState(t, pressureAt(pressure, water.seaLevel))]++
+    } else if (ice[i] < 5) land.push(i)
+  })
+  const wet = states.frozen + states.liquid + states.boiling
+  const seaState =
+    wet === 0
+      ? null
+      : (Object.keys(states) as WaterState[]).reduce((a, b) => (states[b] > states[a] ? b : a))
+
+  const warmth = (i: number) => temperatureAt(climate, SPOTS[i].lat, ground[i])
+  let minTemperature = PLANT_TEMPERATURE
+  let maxHeight = Infinity
+  const missing: string[] = []
+  if (realistic) {
+    maxHeight = pressure > 0 ? SCALE_HEIGHT * Math.log(pressure / PLANT_PRESSURE) : -Infinity
+    if (!land.some((i) => warmth(i) > PLANT_TEMPERATURE)) missing.push('warmth')
+    if (!land.some((i) => ground[i] < maxHeight)) missing.push('air pressure')
+    if (states.liquid === 0) missing.push('liquid water')
+    if (missing.length) minTemperature = Infinity
+  } else {
+    // Fill the warmest, lowest land first until the chosen share is covered.
+    const sorted = Float32Array.from(land, warmth).sort()
+    const covered = Math.round(sorted.length * c.plants)
+    minTemperature = covered === 0 ? Infinity : (sorted[sorted.length - covered - 1] ?? 0)
+  }
+  const growing = land.filter((i) => warmth(i) > minTemperature && ground[i] < maxHeight).length
+
+  return {
+    water,
+    pressure,
+    climate,
+    lossRate,
+    dose,
+    seaState,
+    freezes: realistic,
+    plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing },
+  }
+}

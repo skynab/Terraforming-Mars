@@ -1,0 +1,337 @@
+import type { ReactNode } from 'react'
+import * as format from './format.ts'
+import { skyColor } from './sim/climate.ts'
+import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
+import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
+
+/** Lowest sea slider position, just below the deepest point on Mars. */
+export const DRY_LEVEL = -8200
+
+/** What the panel controls. Slider positions that need no conversion to use. */
+export type Settings = Omit<Controls, 'sea'> & { seaLevel: number; meltwaterOnly: boolean }
+
+export const DEFAULTS: Settings = {
+  mode: 'sandbox',
+  field: { method: 'none', strength: EARTH_FIELD, shieldTesla: 1, tilt: 10, toward: 0, flipped: false },
+  pressure: 6.1,
+  soilCO2: 0,
+  years: 0,
+  melt: 0,
+  seaLevel: DRY_LEVEL,
+  meltwaterOnly: false,
+  plants: 0,
+}
+
+export function toControls({ seaLevel, meltwaterOnly, ...rest }: Settings): Controls {
+  return { ...rest, sea: meltwaterOnly ? 'meltwater' : seaLevel }
+}
+
+// Sliders whose useful values span many sizes move in equal ratios.
+const logScale = (min: number, max: number) => ({
+  to: (v: number) => (v <= 0 ? 0 : 1 + (99 * Math.log(v / min)) / Math.log(max / min)),
+  from: (p: number) => (p <= 0 ? 0 : min * (max / min) ** ((p - 1) / 99)),
+})
+const FIELD = logScale(10, 60_000)
+const YEARS = logScale(1e6, 4e9)
+const PRESSURE = logScale(6.1, 3000)
+const tidy = (v: number) => Number(v.toPrecision(2))
+
+function Slider(props: {
+  label: string
+  value: number
+  shown: string
+  min: number
+  max: number
+  step?: number
+  disabled?: boolean
+  onChange: (value: number) => void
+}) {
+  return (
+    <label className="slider">
+      <span>{props.label}</span>
+      <output>{props.shown}</output>
+      <input
+        type="range"
+        min={props.min}
+        max={props.max}
+        step={props.step ?? 1}
+        disabled={props.disabled}
+        value={props.value}
+        aria-valuetext={props.shown}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+      />
+    </label>
+  )
+}
+
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl>
+      {rows.map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function Tool(props: { title: string; open?: boolean; disabled: boolean; children: ReactNode }) {
+  return (
+    <details name="tools" open={props.open}>
+      <summary>{props.title}</summary>
+      <fieldset className="tool" disabled={props.disabled}>
+        {props.children}
+      </fieldset>
+    </details>
+  )
+}
+
+const METHODS: [MagneticField['method'], string][] = [
+  ['none', 'None (Mars today)'],
+  ['core', 'Restart the core (speculative)'],
+  ['shield', 'Orbital shield'],
+]
+
+const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
+
+export function Tools(props: {
+  settings: Settings
+  world: World | null
+  disabled: boolean
+  showField: boolean
+  onChange: (change: Partial<Settings>) => void
+  onShowField: (on: boolean) => void
+}) {
+  const { settings: s, world: w, disabled, onChange } = props
+  const { field } = s
+  const setField = (change: Partial<MagneticField>) => onChange({ field: { ...field, ...change } })
+  const realistic = s.mode === 'realistic'
+  const factor = w ? w.lossRate / LOSS_TODAY : 1
+
+  return (
+    <div className="tools">
+      <Tool title="Water and ice" open disabled={disabled}>
+        <Slider
+          label="Polar ice melted"
+          shown={`${Math.round(s.melt * 100)}%`}
+          min={0}
+          max={100}
+          value={Math.round(s.melt * 100)}
+          onChange={(v) => onChange({ melt: v / 100 })}
+        />
+        {!realistic && (
+          <>
+            <Slider
+              label="Sea level"
+              shown={w && w.water.waterKm3 > 0 ? format.metres(w.water.seaLevel) : 'Dry'}
+              min={DRY_LEVEL}
+              max={4000}
+              step={10}
+              disabled={s.meltwaterOnly}
+              value={
+                s.meltwaterOnly ? Math.max(DRY_LEVEL, w?.water.seaLevel ?? DRY_LEVEL) : s.seaLevel
+              }
+              onChange={(v) => onChange({ seaLevel: v })}
+            />
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={s.meltwaterOnly}
+                onChange={(e) => onChange({ meltwaterOnly: e.target.checked })}
+              />
+              Use only water from the ice
+            </label>
+          </>
+        )}
+        {w && (
+          <Facts
+            rows={[
+              ['Mars under water', format.percent(w.water.coverage)],
+              ['Water in the sea', format.cubicKm(w.water.waterKm3)],
+              ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
+              ['Deepest point', format.metres(w.water.deepest)],
+              [realistic ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
+            ]}
+          />
+        )}
+        <p className="note">Ice depth is estimated from the terrain.</p>
+      </Tool>
+
+      <Tool title="Magnetic field" disabled={disabled}>
+        <div className="choices" role="radiogroup" aria-label="Source of the magnetic field">
+          {METHODS.map(([method, label]) => (
+            <label className="check" key={method}>
+              <input
+                type="radio"
+                name="method"
+                checked={field.method === method}
+                onChange={() => setField({ method })}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        {field.method === 'core' && (
+          <>
+            <Slider
+              label="Strength"
+              shown={format.nanotesla(field.strength)}
+              min={0}
+              max={100}
+              value={FIELD.to(field.strength)}
+              step={0.5}
+              onChange={(v) => setField({ strength: tidy(FIELD.from(v)) })}
+            />
+            <Slider
+              label="Pole tilt from north"
+              shown={`${field.tilt}°`}
+              min={0}
+              max={90}
+              value={field.tilt}
+              onChange={(tilt) => setField({ tilt })}
+            />
+            <Slider
+              label="Tilt toward longitude"
+              shown={`${Math.abs(field.toward)}°${field.toward === 0 ? '' : field.toward > 0 ? ' E' : ' W'}`}
+              min={-180}
+              max={180}
+              value={field.toward}
+              onChange={(toward) => setField({ toward })}
+            />
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={field.flipped}
+                onChange={(e) => setField({ flipped: e.target.checked })}
+              />
+              Swap north and south
+            </label>
+          </>
+        )}
+        {field.method === 'shield' && (
+          <Slider
+            label="Magnet strength"
+            shown={`${field.shieldTesla.toFixed(1)} tesla`}
+            min={0}
+            max={2}
+            step={0.1}
+            value={field.shieldTesla}
+            onChange={(shieldTesla) => setField({ shieldTesla })}
+          />
+        )}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={props.showField}
+            onChange={(e) => props.onShowField(e.target.checked)}
+          />
+          Show field and solar wind (globe)
+        </label>
+        {w && (
+          <Facts
+            rows={[
+              ...(field.method === 'core'
+                ? [['Share of Earth’s field', format.percent(field.strength / EARTH_FIELD)] as [string, string]]
+                : []),
+              ['Air lost to space', format.lossRate(w.lossRate)],
+              ['Loss compared with today', `${factor < 0.1 ? factor.toFixed(2) : factor.toFixed(1)}×`],
+              ['Surface radiation', format.dose(w.dose)],
+            ]}
+          />
+        )}
+        <p className="note">
+          {field.method === 'core' && factor > 1
+            ? 'A weak field makes Mars lose air faster. It starts to protect at around 260 nT.'
+            : field.method === 'shield'
+              ? 'We assume the shield stops up to 90% of the loss. It cannot block cosmic rays.'
+              : 'A field protects air but does not create it. Air blocks more radiation than a field does.'}
+        </p>
+      </Tool>
+
+      <Tool title="Air and temperature" disabled={disabled}>
+        {realistic ? (
+          <>
+            <Slider
+              label="CO2 from soil and rock"
+              shown={format.millibar(s.soilCO2)}
+              min={0}
+              max={SOIL_CO2}
+              step={0.5}
+              value={s.soilCO2}
+              onChange={(soilCO2) => onChange({ soilCO2 })}
+            />
+            <Slider
+              label="Time passed"
+              shown={format.years(s.years)}
+              min={0}
+              max={100}
+              value={YEARS.to(s.years)}
+              onChange={(v) => onChange({ years: tidy(YEARS.from(v)) })}
+            />
+          </>
+        ) : (
+          <Slider
+            label="Air pressure"
+            shown={format.millibar(s.pressure)}
+            min={1}
+            max={100}
+            step={0.5}
+            value={PRESSURE.to(s.pressure)}
+            onChange={(v) => onChange({ pressure: v <= 1 ? 6.1 : tidy(PRESSURE.from(v)) })}
+          />
+        )}
+        {w && (
+          <Facts
+            rows={[
+              ['Pressure (Earth: 1,013)', format.millibar(w.pressure)],
+              ['Average temperature', format.celsius(w.climate.mean)],
+              ['Equator', format.celsius(w.climate.equator)],
+              ['Poles', format.celsius(w.climate.pole)],
+              [
+                'Time to lose this air',
+                w.pressure > 0 ? format.years(yearsToLose(w.pressure, w.lossRate)) : 'Gone',
+              ],
+              [
+                'Sky',
+                <span
+                  className="swatch"
+                  role="img"
+                  aria-label={w.pressure > 100 ? 'Bluish' : 'Dusty tan'}
+                  style={{ background: `rgb(${skyColor(w.pressure).map((c) => c * 255).join(' ')})` }}
+                />,
+              ],
+            ]}
+          />
+        )}
+        <p className="note">
+          {realistic
+            ? 'Known CO2 on Mars adds up to about 20 mbar. Melting the polar ice releases 6 of them.'
+            : 'Yearly averages for CO2 air, from a simplified model.'}
+        </p>
+      </Tool>
+
+      <Tool title="Plants" disabled={disabled}>
+        {!realistic && (
+          <Slider
+            label="Dry land covered"
+            shown={`${Math.round(s.plants * 100)}%`}
+            min={0}
+            max={100}
+            value={Math.round(s.plants * 100)}
+            onChange={(v) => onChange({ plants: v / 100 })}
+          />
+        )}
+        {w && <Facts rows={[['Mars covered by plants', format.percent(w.plants.coverage)]]} />}
+        <p className="note">
+          {!realistic
+            ? 'Plants fill the warmest, lowest land first, even where they could not really live.'
+            : w && w.plants.missing.length > 0
+              ? `Nothing can grow yet. Missing: ${w.plants.missing.join(', ')}.`
+              : 'Plants grow wherever it is warm enough and the air is thick enough.'}
+        </p>
+      </Tool>
+    </div>
+  )
+}
