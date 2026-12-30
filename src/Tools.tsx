@@ -117,6 +117,8 @@ export function Tools(props: {
   showField: boolean
   impact: Impact
   aiming: boolean
+  /** True once no more strikes can be added. */
+  full: boolean
   onImpact: (impact: Impact) => void
   onAim: (on: boolean) => void
   onChange: (change: Partial<Settings>) => void
@@ -354,7 +356,7 @@ export function Tools(props: {
       </Tool>
 
       <Tool title="Meteor strikes" disabled={disabled}>
-        <button aria-pressed={props.aiming} onClick={() => props.onAim(!props.aiming)}>
+        <button aria-pressed={props.aiming} disabled={props.full} onClick={() => props.onAim(!props.aiming)}>
           {props.aiming ? 'Stop aiming' : 'Aim at Mars'}
         </button>
         <Slider
@@ -424,7 +426,9 @@ export function Tools(props: {
           </button>
         </div>
         <p className="note">
-          {crater.diameter < CLEAR_CRATER
+          {props.full
+            ? 'That is the most strikes allowed. Undo some to add more.'
+            : crater.diameter < CLEAR_CRATER
             ? 'This crater is close to the finest detail the map can show, so it may look blocky.'
             : 'Only the ground, ice and sea react. Dust, heat and gas from the impact are left out.'}
         </p>

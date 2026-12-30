@@ -13,7 +13,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 
 ## How it works
 
-1. **Data:** `npm run data` shrinks the 2.1 GB source file to a detailed map (4.6 km per pixel) and a small one that loads first.
+1. **Data:** `npm run data` shrinks the 2.1 GB source file to a detailed map (4.6 km per pixel), a small one that loads first, and 648 close-up tiles (2.3 km per pixel, 36 MB in all) that load only where you zoom in. Water, ice and climate always use the detailed map, so results do not depend on which tiles have loaded.
 2. **Terrain:** Craters change the elevation and ice maps directly. Strikes are kept as an ordered list, and each remembers the map rows it replaced, so undo and reset restore the exact original.
 3. **Flat view:** The globe unrolls smoothly into a flat map. A region is a square tile in its own projection, so it is not stretched, even at the poles.
 4. **Simulation:** One state object feeds a chain of small modules: magnetic field → atmosphere → temperature → ice → water → vegetation. A new tool is a new module plus its controls.
@@ -89,13 +89,15 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 3. **Water and ice (built):** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
 4. **Magnetic field, air and life (built):** magnetic field, atmosphere, temperature, vegetation, the two modes, and a timeline. *Done when poles land at the chosen coordinates and atmosphere loss matches a hand calculation with the field on and off.*
 5. **Craters (built):** strike tool, undo and reset. Water refills the new terrain.
-6. **Finish:** presets, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.
+6. **Finish (built, except Firefox testing):** scenarios, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.
+
+**Browser testing so far:** Chrome and Edge 159 and WebKit 27.2 (Safari's engine, on Windows and at iPhone size) run without errors. Still to test: Firefox, Safari on a real Mac, and real phones.
 
 Phases 1–3 make a usable first release.
 
 ## Risks
 
-- **Slower devices:** detail adjusts automatically, and the first view uses only the small map.
+- **Slower devices:** detail adjusts automatically, and the first view uses only the small map. Looking straight down at a pole on the globe is the slowest view: about 12 frames per second on Intel HD 630 graphics.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
 - **Isolated basins:** a simple sea level fills every low spot, even those cut off from the ocean. Connected flooding can come later.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.

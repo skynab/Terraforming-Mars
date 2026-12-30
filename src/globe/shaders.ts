@@ -2,6 +2,7 @@ const common = /* glsl */ `
 precision highp float;
 precision highp int;
 precision highp isampler2D;
+precision highp isampler2DArray;
 #define PI 3.141592653589793
 
 uniform isampler2D uHeights;
@@ -15,6 +16,11 @@ uniform isampler2D uIce; // thickness: northern rows, then southern rows
 uniform int uIceRows;
 uniform vec2 uIceLoss;   // metres melted off the northern and southern caps
 uniform float uSea;      // sea level in metres
+uniform bool uDetail;    // whether any close-up tiles are loaded
+uniform vec2 uTileGrid;  // size of the whole close-up grid
+uniform int uTileSize;
+uniform isampler2D uTileIndex;  // layer of each tile, or -1
+uniform isampler2DArray uTiles; // height difference from uHeights
 
 // Copies of toTile() and fromTile() in geo.ts.
 vec2 toTile(vec2 centre, vec2 ll) {
@@ -52,14 +58,40 @@ vec2 texel(ivec2 p) {
   return vec2(h - melted, ice - melted);
 }
 
+int tileLayer(ivec2 i) {
+  return texelFetch(uTileIndex, i / uTileSize, 0).r;
+}
+
+// Position in the close-up grid.
+vec2 tilePosition(vec2 ll) {
+  vec2 p = vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uTileGrid - 0.5;
+  return vec2(mod(p.x, uTileGrid.x), clamp(p.y, 0.0, uTileGrid.y - 1.0));
+}
+
+// Same as DetailTiles.sample().
+float closeUp(vec2 ll) {
+  if (!uDetail) return 0.0;
+  vec2 p = tilePosition(ll);
+  ivec2 i = min(ivec2(floor(p)), ivec2(uTileGrid) - 1);
+  int layer = tileLayer(i);
+  if (layer < 0) return 0.0;
+  vec2 f = p - vec2(i);
+  ivec3 q = ivec3(i % uTileSize, layer);
+  return mix(
+    mix(float(texelFetch(uTiles, q, 0).r), float(texelFetch(uTiles, q + ivec3(1, 0, 0), 0).r), f.x),
+    mix(float(texelFetch(uTiles, q + ivec3(0, 1, 0), 0).r), float(texelFetch(uTiles, q + ivec3(1, 1, 0), 0).r), f.x),
+    f.y);
+}
+
 // Must match Planet.ground() and iceLeft() so readings agree with the picture.
 vec2 groundAt(vec2 ll) {
   vec2 p = vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI) * uGrid - 0.5;
   vec2 f = fract(p);
   ivec2 i = ivec2(floor(p));
-  return mix(
+  vec2 ground = mix(
     mix(texel(i), texel(i + ivec2(1, 0)), f.x),
     mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y);
+  return vec2(ground.x + closeUp(ll), ground.y);
 }
 `
 
@@ -205,7 +237,10 @@ void main() {
   vec2 ground = groundAt(ll);
   float h = ground.x;
   // Measure slope over at least one data cell, and at least one screen pixel.
-  float d = max(PI / uGrid.y, fwidth(vPlane.y));
+  float pixel = fwidth(vPlane.y);
+  float cell = PI / uGrid.y;
+  if (uDetail && tileLayer(min(ivec2(tilePosition(ll)), ivec2(uTileGrid) - 1)) >= 0) cell = PI / uTileGrid.y;
+  float d = max(cell, pixel);
   // Away from the equator, a step of longitude covers less ground.
   float dx = uRegion > 0.0 ? d : d / max(cos(vPlane.y), 0.01);
   float rise = groundAt(lonLatOf(vPlane + vec2(dx, 0.0))).x - groundAt(lonLatOf(vPlane - vec2(dx, 0.0))).x;

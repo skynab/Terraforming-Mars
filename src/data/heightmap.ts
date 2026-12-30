@@ -73,10 +73,21 @@ export interface HeightmapEntry {
   ice?: string
 }
 
+/** Close-up tiles: differences from the largest level, one file per tile. */
+export interface DetailEntry {
+  path: string
+  /** Size of the whole grid in pixels. */
+  width: number
+  height: number
+  /** Pixels along each side of a tile. Files hold one more row and column. */
+  tile: number
+}
+
 export interface HeightmapManifest {
   source: string
   /** Smallest first. */
   levels: HeightmapEntry[]
+  detail?: DetailEntry
 }
 
 export type Packed = ArrayBuffer | Uint8Array<ArrayBuffer>

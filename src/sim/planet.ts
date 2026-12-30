@@ -183,6 +183,10 @@ export class Planet implements HeightField {
     this.apply({ melt: 0, sea: -Infinity })
   }
 
+  get strikes(): Strike[] {
+    return this.struck.map((s) => s.strike)
+  }
+
   private measureLand() {
     const { width, height, data } = this.base
     this.fixedLand.clear()

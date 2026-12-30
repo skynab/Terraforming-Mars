@@ -1,0 +1,2 @@
+# Map data must never have its line endings changed.
+*.hgt binary

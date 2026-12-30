@@ -41,6 +41,11 @@ canvas:focus-visible { outline-offset: -2px; }
   border-radius: 10px;
 }
 h1 { margin: 0; font-size: 18px; font-weight: 650; }
+.panel header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel header button { padding: 2px 8px; font-size: 13px; }
+.panel.closed > :not(header) { display: none; }
+.panel.closed { width: auto; }
+.note strong { color: var(--text); }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
 button,
@@ -129,7 +134,19 @@ footer {
 .reading { display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; }
 footer a { color: var(--muted); font-size: 13px; }
 
+/* Bigger targets for fingers, and text large enough that iPhones do not zoom in. */
+@media (pointer: coarse) {
+  button, select { min-height: 40px; }
+  .panel header button { min-height: 36px; padding: 4px 14px; }
+  select { font-size: 16px; }
+  .slider input { height: 32px; margin: 0; }
+  .check { min-height: 36px; }
+  .check input { width: 20px; height: 20px; }
+  summary { padding: 11px 0; }
+  .zoom button { width: 46px; height: 46px; }
+}
+
 @media (max-width: 640px) {
-  .panel { max-height: 44dvh; top: 0; left: 0; right: 0; width: auto; padding: 10px 12px; gap: 10px; border-width: 0 0 1px; border-radius: 0; }
+  .panel, .panel.closed { max-height: 44dvh; top: 0; left: 0; right: 0; width: auto; padding: 10px 12px; gap: 10px; overscroll-behavior: contain; border-width: 0 0 1px; border-radius: 0; }
   .zoom { bottom: 84px; }
 }

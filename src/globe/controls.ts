@@ -23,11 +23,22 @@ export interface Limits {
   maxDistance: number
 }
 
+interface Pair {
+  x: number
+  y: number
+  /** Distance between the fingers. */
+  spread: number
+  angle: number
+}
+
 const MAX_TILT = 75 * DEG
+
+/** Where the site opens. */
+export const START: Pose = { x: -100 * DEG, y: 8 * DEG, distance: 3.2, tilt: 0, heading: 0 }
 
 /** Map-style controls: drag to move, wheel or pinch to zoom, right-drag to tilt. */
 export class MapControls {
-  pose: Pose = { x: -100 * DEG, y: 8 * DEG, distance: 3.2, tilt: 0, heading: 0 }
+  pose: Pose = { ...START }
   goal: Pose = { ...this.pose }
   limits: Limits = { wrap: true, maxX: Infinity, maxY: 1, minDistance: 0.03, maxDistance: 6 }
   /** Curvature of the current surface, which affects how far a drag moves. */
@@ -35,6 +46,8 @@ export class MapControls {
   /** Off while the user is drawing an area. */
   enabled = true
   private pointers = new Map<number, { x: number; y: number }>()
+  /** Where two fingers started, and what they turned out to be doing. */
+  private gesture: (Pair & { mode: 'pinch' | 'tilt' | null }) | null = null
   private readonly el: HTMLElement
   private readonly camera: PerspectiveCamera
   private readonly wake: () => void
@@ -53,9 +66,13 @@ export class MapControls {
       if (!this.enabled) return
       el.setPointerCapture(e.pointerId)
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      this.gesture = this.pointers.size === 2 ? { ...this.pair(), mode: null } : null
     })
     on('pointermove', (e) => this.onMove(e))
-    const release = (e: PointerEvent) => this.pointers.delete(e.pointerId)
+    const release = (e: PointerEvent) => {
+      this.pointers.delete(e.pointerId)
+      this.gesture = null
+    }
     on('pointerup', release)
     on('pointercancel', release)
     on('contextmenu', (e) => e.preventDefault())
@@ -157,14 +174,41 @@ export class MapControls {
       if (turning) {
         this.moveTo({ tilt: this.goal.tilt - dy * 0.005, heading: this.goal.heading + dx * 0.005 })
       } else this.pan(dx, dy)
-    } else if (this.pointers.size === 2) {
-      const other = [...this.pointers].find(([id]) => id !== e.pointerId)![1]
-      const before = Math.hypot(prev.x - other.x, prev.y - other.y)
-      const after = Math.hypot(next.x - other.x, next.y - other.y)
-      if (before > 0 && after > 0) this.zoom(before / after)
-      this.pan(dx / 2, dy / 2)
+    } else if (this.gesture) {
+      const before = this.pair()
+      this.pointers.set(e.pointerId, next)
+      this.onPair(before, this.pair())
     }
     this.pointers.set(e.pointerId, next)
+  }
+
+  private pair(): Pair {
+    const [a, b] = [...this.pointers.values()]
+    return {
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      spread: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    }
+  }
+
+  /** Two fingers pinch, twist and move the map, or slide up and down to tilt it. */
+  private onPair(before: Pair, now: Pair) {
+    const g = this.gesture!
+    if (!g.mode) {
+      const zoomed = Math.abs(Math.log(now.spread / g.spread))
+      const twisted = Math.abs(wrapLon(now.angle - g.angle))
+      const [dx, dy] = [Math.abs(now.x - g.x), Math.abs(now.y - g.y)]
+      if (zoomed > 0.1 || twisted > 0.15 || dx > 14) g.mode = 'pinch'
+      else if (dy > 14) g.mode = 'tilt'
+      else return
+    }
+    if (g.mode === 'tilt') this.moveTo({ tilt: this.goal.tilt - (now.y - before.y) * 0.008 })
+    else {
+      this.zoom(before.spread / now.spread)
+      this.moveTo({ heading: this.goal.heading - wrapLon(now.angle - before.angle) })
+      this.pan(now.x - before.x, now.y - before.y)
+    }
   }
 
   private onKey(e: KeyboardEvent) {

@@ -1,7 +1,7 @@
 # Terraforming-Mars
 Interactive web map for terraforming mars.
 
-See [PLAN.md](PLAN.md) for the design and phases. Phases 1 to 5 (globe, flat views, water and ice, magnetic field, air and plants, craters) are built.
+See [PLAN.md](PLAN.md) for the design and phases. All six phases are built. Testing in Firefox is still to do.
 
 ## Run it
 
@@ -17,6 +17,9 @@ Then open http://localhost:5173.
 - **Move:** drag, or arrow keys
 - **Zoom:** wheel, pinch, or + and −
 - **Tilt and turn:** right-drag, or Shift + drag
+- **Touch:** one finger moves, two fingers pinch to zoom or twist to turn, and sliding two fingers up or down tilts. *N↑* points north up again.
+- **Scenarios:** ready-made starting points. The browser's Back button returns to what you had.
+- **Links:** the address bar always holds the current settings, craters and view. *Copy link to this Mars* shares them.
 - **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw region* lets you choose the area: press at its center and drag outward.
 - **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes.
 - **Magnetic field:** restart the core or add an orbital shield, move the magnetic poles, and show the field lines and solar wind.
@@ -28,7 +31,7 @@ The climate model is simplified. PLAN.md lists which numbers are published and w
 
 ## Publish it
 
-`.github/workflows/pages.yml` tests, builds and publishes the site to GitHub Pages on every push to `main`.
+`.github/workflows/pages.yml` tests, builds and publishes the site to GitHub Pages on every push to `dev`.
 
 One-time setup: in the repository on GitHub, open **Settings > Pages** and set **Source** to **GitHub Actions**. The site then appears at `https://<owner>.github.io/<repository>/`.
 

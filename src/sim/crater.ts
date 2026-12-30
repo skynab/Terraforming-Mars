@@ -94,14 +94,32 @@ export function bowl({ diameter, depth, rim }: Crater, x: number): number {
   return rim - depth + depth * wall ** 2 + depth * peak * Math.exp(-((x / 0.14) ** 2))
 }
 
+const directionOf = (strike: Impact) => {
+  const travel = (strike.from + 180) * DEG
+  return [Math.sin(travel), Math.cos(travel)]
+}
+/** Very shallow strikes leave long craters. The amount is our approximation. */
+const stretchOf = (strike: Impact) => 1 + 0.6 * clamp01((15 - strike.angle) / 10)
+
+/** Distance from the centre in crater radii, for a place given in radians east and north. */
+export function craterRadii(strike: Impact) {
+  const radius = craterFor(strike).diameter / 2 / MARS_RADIUS_M
+  const [goE, goN] = directionOf(strike)
+  const stretch = stretchOf(strike)
+  return (east: number, north: number) => {
+    const along = (east * goE + north * goN) / radius
+    const across = (east * goN - north * goE) / radius
+    return Math.sqrt((along * along) / stretch + across * across * stretch)
+  }
+}
+
 /** How a strike changes ground height, given the heights around its rim. */
 export function shaper(strike: Strike, heightAt: (lon: number, lat: number) => number) {
   const crater = craterFor(strike)
   const radius = crater.diameter / 2 / MARS_RADIUS_M
-  const travel = (strike.from + 180) * DEG
-  const [goE, goN] = [Math.sin(travel), Math.cos(travel)]
-  // Very shallow strikes leave long craters. The amount is our approximation.
-  const stretch = 1 + 0.6 * clamp01((15 - strike.angle) / 10)
+  const [goE, goN] = directionOf(strike)
+  const stretch = stretchOf(strike)
+  const radii = craterRadii(strike)
   // Slanted strikes throw most debris forward. Also our approximation.
   const forward = 0.9 * clamp01((45 - strike.angle) / 30)
 
@@ -129,16 +147,14 @@ export function shaper(strike: Strike, heightAt: (lon: number, lat: number) => n
     reach: Math.min(Math.PI, radius * DEBRIS_REACH * Math.sqrt(stretch)),
     /** New height for a place this many radians east and north of the centre. */
     apply(east: number, north: number, old: number): number {
-      const along = (east * goE + north * goN) / radius
-      const across = (east * goN - north * goE) / radius
-      const x = Math.sqrt((along * along) / stretch + across * across * stretch)
+      const x = radii(east, north)
       if (x < 1) {
         const plane = mean + (tiltE * east + tiltN * north) / radius
         // Old hills are wiped out in the middle and fade back in at the rim.
         return plane + (old - plane) * x ** 6 + bowl(crater, x)
       }
       if (x >= DEBRIS_REACH) return old
-      const side = 1 + forward * smooth(1, 1.6, x) * (along / Math.sqrt(along * along + across * across))
+      const side = 1 + forward * smooth(1, 1.6, x) * ((east * goE + north * goN) / Math.sqrt(east * east + north * north))
       const fade = 1 - smooth(DEBRIS_REACH * 0.7, DEBRIS_REACH, x)
       return old + debrisDepth(crater.transient, (x * crater.diameter) / 2) * side * fade
     },

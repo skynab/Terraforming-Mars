@@ -13,5 +13,11 @@
       "height": 2304,
       "ice": "ice-4608.hgt"
     }
-  ]
+  ],
+  "detail": {
+    "path": "tiles/",
+    "width": 9216,
+    "height": 4608,
+    "tile": 256
+  }
 }

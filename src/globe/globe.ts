@@ -22,12 +22,13 @@ import {
   Vector4,
   WebGLRenderer,
 } from 'three'
-import { MARS_RADIUS_M } from '../data/heightmap.ts'
+import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { LAPSE, skyColor } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import type { Planet } from '../sim/planet.ts'
 import type { World } from '../sim/world.ts'
-import { MapControls, type Limits, type Pose } from './controls.ts'
+import { MapControls, START, type Limits, type Pose } from './controls.ts'
+import { DetailTiles, emptyTiles } from './detail.ts'
 import { DEG, clamp, toTile, type LonLat } from './geo.ts'
 import { Magnetosphere, direction } from './magnetosphere.ts'
 import { CHUNK_CELLS, MAX_CHUNKS, selectChunks } from './quadtree.ts'
@@ -56,6 +57,13 @@ export interface ViewState {
   region: { lonDeg: number; latDeg: number; widthKm: number } | null
 }
 
+/** A view that can be stored in a link and restored later. */
+export interface SavedView {
+  kind: ViewKind
+  pose: Pose
+  region: { centre: LonLat; half: number } | null
+}
+
 /** Half the side length allowed for a region, in Mars radii. */
 const MIN_REGION = 0.02
 const MAX_REGION = 0.7
@@ -71,13 +79,9 @@ const BLAST_SECONDS = 2.2
 const CLICK_SLOP = 6
 const HALF_FOV = Math.tan(20 * DEG)
 
-/** Part of the canvas not covered by the panel and footer. Matches styles.css. */
-function openArea(w: number, h: number) {
-  const left = w > 640 ? 280 : 0
-  const top = w > 640 ? 0 : h * 0.44
-  const bottom = 44
-  return { left, top, bottom, width: Math.max(w - left, 1), height: Math.max(h - top - bottom, 1) }
-}
+/** Extra height that close-up tiles may add or remove, in metres. */
+const DETAIL_ROOM = 1500
+const DETAIL_CHECK_MS = 200
 
 export interface Reading {
   lonDeg: number
@@ -96,6 +100,8 @@ export class Globe {
   onReading: (reading: Reading | null) => void = () => {}
   onView: (view: ViewState) => void = () => {}
   onStrike: (at: LonLat) => void = () => {}
+  /** Called when the view has stopped moving. */
+  onSettle: () => void = () => {}
 
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: WebGLRenderer
@@ -122,6 +128,22 @@ export class Globe {
   private readonly resize: ResizeObserver
   private readonly abort = new AbortController()
   private map: Planet | null = null
+  private detail: DetailTiles | null = null
+  private readonly noTiles = emptyTiles()
+  private detailChecked = 0
+  /** Pixels covered by the panel and footer. */
+  private insets = { left: 0, top: 0, bottom: 0 }
+  /** What is drawn: the simulated planet plus any close-up detail. */
+  private readonly terrain: HeightField = ((globe: Globe) => ({
+    get min() {
+      return (globe.map?.min ?? 0) - (globe.detail ? DETAIL_ROOM : 0)
+    },
+    get max() {
+      return (globe.map?.max ?? 0) + (globe.detail ? DETAIL_ROOM : 0)
+    },
+    sample: (lon: number, lat: number) =>
+      Math.max(globe.map?.seaLevel ?? 0, globe.groundAt(lon, lat)),
+  }))(this)
   private readonly whole = new PlanetSurface()
   private region: RegionSurface | null = null
   /** Lowest real elevation in the open region, in metres. */
@@ -179,6 +201,11 @@ export class Globe {
         uIceRows: { value: 0 },
         uIceLoss: { value: new Vector2() },
         uSea: { value: DRY },
+        uDetail: { value: false },
+        uTileGrid: { value: new Vector2(1, 1) },
+        uTileSize: { value: 1 },
+        uTileIndex: { value: this.noTiles.index },
+        uTiles: { value: this.noTiles.tiles },
       },
     })
     this.geometry.setAttribute('aChunk', this.chunkAttribute)
@@ -256,7 +283,87 @@ export class Globe {
     u.uGrid.value.set(width, height)
     this.map = planet
     this.terrainVersion = planet.version
+    this.detail?.setStrikes(planet.strikes)
+    this.measureRegion()
     this.refreshPlanet()
+  }
+
+  /** Starts loading close-up tiles. They only fit the largest map. */
+  setDetail(entry: DetailEntry, base: string) {
+    const u = this.material.uniforms
+    this.detail = new DetailTiles(entry, base, this.invalidate)
+    u.uTileGrid.value.set(entry.width, entry.height)
+    u.uTileSize.value = entry.tile
+    u.uTileIndex.value = this.detail.index
+    u.uTiles.value = this.detail.tiles
+    this.detail.setStrikes(this.map?.strikes ?? [])
+    this.invalidate()
+  }
+
+  /** Height of the ground or ice, with close-up detail where it is loaded. */
+  private groundAt(lon: number, lat: number) {
+    return (this.map?.ground(lon, lat) ?? 0) + (this.detail?.sample(lon, lat) ?? 0)
+  }
+
+  /** Tells the map which part of the screen the panel leaves free. */
+  setInsets(insets: { left: number; top: number; bottom: number }) {
+    this.insets = insets
+    this.onResize()
+  }
+
+  private openArea() {
+    const { clientWidth: w, clientHeight: h } = this.canvas
+    const { left, top, bottom } = this.insets
+    return { width: Math.max(w - left, 1), height: Math.max(h - top - bottom, 1) }
+  }
+
+  /** Whether there is a map on screen yet. */
+  get ready() {
+    return this.map !== null
+  }
+
+  /** Whether the view differs from the one the site opens with. */
+  get viewChanged() {
+    const { goal } = this.controls
+    return (
+      this.viewKind !== 'globe' ||
+      (Object.keys(START) as (keyof Pose)[]).some((k) => Math.abs(goal[k] - START[k]) > 1e-3)
+    )
+  }
+
+  get isTurned() {
+    const { heading, tilt } = this.controls.goal
+    return Math.abs(heading) > 0.02 || (!this.region && tilt > 0.02)
+  }
+
+  getView(): SavedView {
+    const { region, controls } = this
+    return {
+      kind: this.viewKind,
+      pose: { ...controls.goal },
+      region: region && { centre: region.centre, half: region.half },
+    }
+  }
+
+  restoreView({ kind, pose, region }: SavedView) {
+    this.region = null
+    this.planetPose = null
+    if (region) {
+      this.planetPose = { x: region.centre.lon, y: region.centre.lat, distance: 1.5, tilt: 0, heading: 0 }
+      this.openRegion(region.centre, region.half)
+    } else {
+      this.flat = kind === 'map'
+      this.unroll = this.flat ? 1 : 0
+      this.selecting = false
+      this.updateLimits()
+    }
+    this.controls.jumpTo(pose)
+    this.changed()
+  }
+
+  /** Turns the map so that north is up again. */
+  resetHeading() {
+    this.controls.moveTo({ heading: 0, tilt: this.region ? 50 * DEG : 0 })
   }
 
   /** Call after the planet's ice or sea has changed. */
@@ -267,6 +374,7 @@ export class Globe {
       this.terrainVersion = this.map.version
       u.uHeights.value.needsUpdate = true
       u.uIce.value.needsUpdate = true
+      this.detail?.setStrikes(this.map.strikes)
       this.measureRegion()
     }
     u.uIceLoss.value.fromArray(this.map.loss)
@@ -479,7 +587,7 @@ export class Globe {
 
   private updateLimits() {
     // Distance at which the whole flat map fits in the open part of the screen.
-    const { width, height } = openArea(this.canvas.clientWidth, this.canvas.clientHeight)
+    const { width, height } = this.openArea()
     const short = Math.min(width, height)
     const fit = (1.05 / HALF_FOV) * Math.max((Math.PI * short) / width, ((Math.PI / 2) * short) / height)
     const half = this.region?.half
@@ -533,6 +641,9 @@ export class Globe {
     this.controls.dispose()
     this.material.uniforms.uHeights.value?.dispose()
     this.material.uniforms.uIce.value?.dispose()
+    this.detail?.dispose()
+    this.noTiles.index.dispose()
+    this.noTiles.tiles.dispose()
     this.magnetosphere.dispose()
     this.airMesh.geometry.dispose()
     this.air.dispose()
@@ -553,9 +664,10 @@ export class Globe {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     // Fit the planet in the open part of the screen, and centre it there.
-    const open = openArea(w, h)
+    const open = this.openArea()
+    const { left, top, bottom } = this.insets
     this.camera.fov = (2 * Math.atan((HALF_FOV * h) / Math.min(open.width, open.height))) / DEG
-    this.camera.setViewOffset(w, h, -open.left / 2, (open.bottom - open.top) / 2, w, h)
+    this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h)
     this.updateLimits()
     this.controls.moveTo({})
     this.invalidate()
@@ -571,8 +683,12 @@ export class Globe {
     const instant = matchMedia('(prefers-reduced-motion: reduce)').matches
     const unrolling = this.stepUnroll(seconds, instant)
     const moving = this.controls.step(seconds, instant) || unrolling
-    this.aimCamera(map)
+    this.aimCamera()
     this.updateView(map)
+    if (!moving || time - this.detailChecked > DETAIL_CHECK_MS) {
+      this.detailChecked = time
+      this.chooseTiles(map)
+    }
     const fieldShown = this.magnetosphere.group.visible
     this.magnetosphere.update(this.whole.centreLon, instant ? 0 : time / 1000)
     const under = this.pick()
@@ -581,9 +697,10 @@ export class Globe {
     else this.material.uniforms.uAim.value.z = 0
     const blasting = this.stepBlast(instant)
     this.renderer.render(this.scene, this.camera)
-    this.placeLabels(map)
+    this.placeLabels()
     this.updateReading(map, under)
     if (moving) this.adaptDetail(gap)
+    else this.onSettle()
     if (moving || blasting || (fieldShown && !instant)) this.invalidate()
   }
 
@@ -609,7 +726,7 @@ export class Globe {
     return this.unroll !== goal
   }
 
-  private aimCamera(map: Planet) {
+  private aimCamera() {
     const { surface, controls, exaggeration } = this
     const { x, y, distance } = controls.pose
     let at = { u: x, v: y }
@@ -622,22 +739,22 @@ export class Globe {
       this.whole.centreLon = smooth ? x : Math.round(x / cell) * cell
       at = this.whole.fromLonLat({ lon: x, lat: y })
     }
-    controls.aim(surface.curve, at.u, at.v, terrainHeight(surface, map, exaggeration, at.u, at.v))
+    controls.aim(surface.curve, at.u, at.v, terrainHeight(surface, this.terrain, exaggeration, at.u, at.v))
 
     // Never let the camera go underground.
     const p = this.camera.position
     const { u, v, h } = locate(surface.curve, p)
     if (!surface.contains(u, v)) return
-    const floor = terrainHeight(surface, map, exaggeration, u, v) + 0.004
+    const floor = terrainHeight(surface, this.terrain, exaggeration, u, v) + 0.004
     if (h < floor) p.addScaledVector(frameAt(surface.curve, u, v).up, floor - h)
   }
 
   /** Moves the pole markers to where the poles are on screen. */
-  private placeLabels(map: Planet) {
+  private placeLabels() {
     const { surface, camera, canvas } = this
     for (const { element, at } of this.labels) {
       const { u, v } = surface.fromLonLat(at)
-      const p = place(surface.curve, u, v, terrainHeight(surface, map, this.exaggeration, u, v))
+      const p = place(surface.curve, u, v, terrainHeight(surface, this.terrain, this.exaggeration, u, v))
       const { up } = frameAt(surface.curve, u, v)
       const facing = up.dot(camera.position.clone().sub(p)) > 0
       // Slightly loose, because rounding can put a pole just past the map's edge.
@@ -654,8 +771,8 @@ export class Globe {
   private updateView(map: Planet) {
     const { camera, controls, surface, region } = this
     const scale = this.exaggeration / MARS_RADIUS_M
-    const low = map.min * scale
-    const high = map.max * scale
+    const low = this.terrain.min * scale
+    const high = this.terrain.max * scale
     camera.near = Math.max(0.001, (locate(surface.curve, camera.position).h - high) * 0.5)
     const isGlobe = surface.curve === 1
     this.airMesh.visible = isGlobe
@@ -689,13 +806,41 @@ export class Globe {
         frustum,
         pixelsPerRadian: this.canvas.clientHeight / (2 * Math.tan((camera.fov * DEG) / 2)),
         maxCellPixels: this.maxCellPixels,
-        dataCell: Math.PI / map.base.height,
+        dataCell: Math.PI / (this.detail?.entry.height ?? map.base.height),
         low,
         high,
       },
       this.chunks,
     )
     this.chunkAttribute.needsUpdate = true
+  }
+
+  /** Requests close-up tiles wherever the main map is too coarse for the view. */
+  private chooseTiles(map: Planet) {
+    const { detail, surface, chunks } = this
+    if (!detail) return
+    const middle = surface.fromLonLat(
+      this.region
+        ? this.region.toLonLat(this.controls.pose.x, this.controls.pose.y)
+        : { lon: this.controls.pose.x, lat: this.controls.pose.y },
+    )
+    const nearest = new Map<number, number>()
+    for (let i = 0; i < this.geometry.instanceCount; i++) {
+      const [west, south, size] = chunks.subarray(i * 4, i * 4 + 3)
+      if (size / CHUNK_CELLS > (1.2 * Math.PI) / map.base.height) continue
+      // Tiles are narrow near the poles, so look more closely there.
+      const { lat } = surface.toLonLat(west + size / 2, south + size / 2)
+      const steps = Math.abs(lat) > 70 * DEG ? 8 : 2
+      for (let k = 0; k < (steps + 1) ** 2; k++) {
+        const u = west + (size * (k % (steps + 1))) / steps
+        const v = south + (size * Math.floor(k / (steps + 1))) / steps
+        const key = detail.keyAt(surface.toLonLat(u, v))
+        const away = Math.hypot(u - middle.u, v - middle.v)
+        if (away < (nearest.get(key) ?? Infinity)) nearest.set(key, away)
+      }
+    }
+    detail.want([...nearest].sort((a, b) => a[1] - b[1]).map(([key]) => key))
+    this.material.uniforms.uDetail.value = detail.count > 0
   }
 
   /** Place under the pointer, or null if it points at space. */
@@ -705,7 +850,7 @@ export class Globe {
     const y = 1 - (this.pointer.y / this.canvas.clientHeight) * 2
     const { camera, surface } = this
     const dir = new Vector3(x, y, 0.5).unproject(camera).sub(camera.position).normalize()
-    const hit = pickTerrain(surface, camera.position, dir, this.map, this.exaggeration)
+    const hit = pickTerrain(surface, camera.position, dir, this.terrain, this.exaggeration)
     return hit && surface.toLonLat(hit.u, hit.v)
   }
 
@@ -715,8 +860,8 @@ export class Globe {
       hit && {
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
-        elevation: map.ground(hit.lon, hit.lat),
-        depth: Math.max(0, map.seaLevel - map.ground(hit.lon, hit.lat)),
+        elevation: this.groundAt(hit.lon, hit.lat),
+        depth: Math.max(0, map.seaLevel - this.groundAt(hit.lon, hit.lat)),
         ice: map.iceLeft(hit.lon, hit.lat),
       },
     )

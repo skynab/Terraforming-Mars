@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls, type Settings } from './Tools.tsx'
+import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls } from './Tools.tsx'
 import { degrees, metres } from './format.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
 import { ELEVATION_STOPS, TEMPERATURE_STOPS } from './globe/shaders.ts'
 import { LANDMARKS } from './landmarks.ts'
+import { PRESETS, type Preset } from './presets.ts'
+import { MAX_STRIKES, decode, encode, type Shared } from './share.ts'
 import { craterFor } from './sim/crater.ts'
 import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
 import type { Planet } from './sim/planet.ts'
@@ -25,9 +27,16 @@ const LEGENDS = {
   temperature: { background: gradient(TEMPERATURE_STOPS), low: '−140 °C', high: '50 °C' },
 }
 
+/** Touch screens have no pointer to hover with. */
+const TOUCH = matchMedia('(pointer: coarse)').matches
+const PHONE = '(max-width: 640px)'
+
 type Status = 'loading' | 'sharpening' | 'ready' | 'error'
 
 export function App() {
+  const [linked] = useState(() => decode(location.hash))
+  const panel = useRef<HTMLElement>(null)
+  const footer = useRef<HTMLElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const labels = useRef<HTMLDivElement>(null)
   const globe = useRef<Globe | null>(null)
@@ -35,12 +44,16 @@ export function App() {
   const [error, setError] = useState('')
   const [reading, setReading] = useState<Reading | null>(null)
   const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, aiming: false, region: null })
-  const [exaggeration, setExaggeration] = useState(5)
-  const [colorMode, setColorMode] = useState<ColorMode>('natural')
-  const [showField, setShowField] = useState(false)
+  const [exaggeration, setExaggeration] = useState(linked.exaggeration)
+  const [colorMode, setColorMode] = useState(linked.colorMode)
+  const [showField, setShowField] = useState(linked.showField)
   const [planet, setPlanet] = useState<Planet | null>(null)
-  const [settings, setSettings] = useState<Settings>(DEFAULTS)
+  const [settings, setSettings] = useState(linked.settings)
   const [impact, setImpact] = useState(DEFAULT_IMPACT)
+  const [panelOpen, setPanelOpen] = useState(true)
+  const [turned, setTurned] = useState(false)
+  const [scenario, setScenario] = useState<Preset | null>(null)
+  const [copied, setCopied] = useState('')
   const [world, setWorld] = useState<World | null>(null)
 
   useEffect(() => {
@@ -49,6 +62,88 @@ export function App() {
     setWorld(next)
     globe.current?.setWorld(next, settings.field)
   }, [planet, settings])
+
+  // Keep the address bar in step, so copying it or reloading keeps everything.
+  const latest = useRef<Omit<Shared, 'view'>>(linked)
+  latest.current = { settings, exaggeration, colorMode, showField }
+  const saveTimer = useRef(0)
+  const saveLink = () => {
+    clearTimeout(saveTimer.current)
+    saveTimer.current = 0
+    const view = globe.current?.viewChanged ? globe.current.getView() : null
+    const text = encode({ ...latest.current, view })
+    if (text !== location.hash.slice(1)) {
+      history.replaceState(null, '', text ? `#${text}` : location.pathname + location.search)
+    }
+  }
+  const saveSoon = () => {
+    // Browsers limit how often the address may change.
+    if (!saveTimer.current && globe.current?.ready) saveTimer.current = window.setTimeout(saveLink, 500)
+  }
+  useEffect(saveSoon, [settings, exaggeration, colorMode, showField])
+
+  // Opening another link in the same tab, or going back after a scenario.
+  useEffect(() => {
+    const open = () => {
+      clearTimeout(saveTimer.current)
+      saveTimer.current = 0
+      const next = decode(location.hash)
+      setSettings(next.settings)
+      setExaggeration(next.exaggeration)
+      setColorMode(next.colorMode)
+      setShowField(next.showField)
+      setScenario(null)
+      if (next.view) globe.current?.restoreView(next.view)
+    }
+    addEventListener('hashchange', open)
+    return () => {
+      removeEventListener('hashchange', open)
+      clearTimeout(saveTimer.current)
+    }
+  }, [])
+
+  // Centre the planet in the space the panel leaves free.
+  useEffect(() => {
+    const measure = () => {
+      const [p, f] = [panel.current!, footer.current!]
+      const phone = matchMedia(PHONE).matches
+      globe.current?.setInsets({
+        left: phone || !panelOpen ? 0 : p.offsetLeft + p.offsetWidth,
+        top: phone ? p.offsetHeight : 0,
+        bottom: f.offsetHeight,
+      })
+    }
+    const watch = new ResizeObserver(measure)
+    watch.observe(panel.current!)
+    watch.observe(footer.current!)
+    addEventListener('resize', measure)
+    return () => {
+      watch.disconnect()
+      removeEventListener('resize', measure)
+    }
+  }, [panelOpen])
+
+  const applyPreset = (preset: Preset) => {
+    // Leaves a step in the history, so Back returns to what was here before.
+    saveLink()
+    history.pushState(null, '', location.href)
+    setSettings({ ...DEFAULTS, ...preset.settings })
+    setColorMode(preset.colorMode ?? 'natural')
+    setShowField(preset.showField ?? false)
+    setScenario(preset)
+    globe.current?.showPlanet(view.kind === 'map' && !preset.showField)
+  }
+
+  const copyLink = async () => {
+    saveLink()
+    try {
+      await navigator.clipboard.writeText(location.href)
+      setCopied('Link copied')
+    } catch {
+      setCopied('Copy the address bar instead')
+    }
+    setTimeout(() => setCopied(''), 2500)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -63,16 +158,23 @@ export function App() {
     globe.current = g
     g.onReading = setReading
     g.onView = setView
+    g.onSettle = () => {
+      setTurned(g.isTurned)
+      saveSoon()
+    }
     const load = async () => {
-      const { levels } = await loadManifest(DATA)
+      const { levels, detail } = await loadManifest(DATA)
       const usable = levels.filter((l) => l.width <= g.maxTextureSize)
       for (const [i, level] of usable.entries()) {
         const next = await loadPlanet(DATA, level)
         if (cancelled) return
+        next.setStrikes(latest.current.settings.strikes)
         g.setPlanet(next)
+        if (i === 0 && linked.view) g.restoreView(linked.view)
         setPlanet(next)
         setStatus(i < usable.length - 1 ? 'sharpening' : 'ready')
       }
+      if (detail && usable.length === levels.length) g.setDetail(detail, DATA)
     }
     load().catch((e: unknown) => {
       if (cancelled) return
@@ -94,8 +196,17 @@ export function App() {
     if (!g) return
     g.setAimRadius(craterFor(impact).diameter / 2)
     g.onStrike = (at) =>
-      setSettings((s) => ({ ...s, strikes: [...s.strikes, { ...impact, ...at, melt: s.melt }] }))
+      setSettings((s) =>
+        s.strikes.length >= MAX_STRIKES
+          ? s
+          : { ...s, strikes: [...s.strikes, { ...impact, ...at, melt: s.melt }] },
+      )
   }, [impact])
+
+  const full = settings.strikes.length >= MAX_STRIKES
+  useEffect(() => {
+    if (full) globe.current?.setAiming(false)
+  }, [full])
 
   useEffect(() => {
     if (!view.selecting && !view.aiming) return
@@ -125,8 +236,13 @@ export function App() {
         aria-label="3D map of Mars. Arrow keys move, plus and minus zoom."
       />
       <div className="labels" ref={labels} />
-      <section className="panel" aria-label="Map controls">
-        <h1>Terraforming Mars</h1>
+      <section className={panelOpen ? 'panel' : 'panel closed'} aria-label="Map controls" ref={panel}>
+        <header>
+          <h1>Terraforming Mars</h1>
+          <button aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
+            {panelOpen ? 'Hide' : 'Controls'}
+          </button>
+        </header>
 
         <div className="views" role="group" aria-label="View">
           {views.map((v) => (
@@ -174,6 +290,27 @@ export function App() {
           </select>
         </div>
 
+        <select
+          aria-label="Try a scenario"
+          disabled={!loaded}
+          value=""
+          onChange={(e) => applyPreset(PRESETS[Number(e.target.value)])}
+        >
+          <option value="" disabled>
+            Try a scenario…
+          </option>
+          {PRESETS.map((p, i) => (
+            <option key={p.name} value={i}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        {scenario && (
+          <p className="note" role="status">
+            <strong>{scenario.name}.</strong> {scenario.note}
+          </p>
+        )}
+
         <div className="views" role="group" aria-label="Mode">
           {(['sandbox', 'realistic'] as const).map((mode) => (
             <button
@@ -198,10 +335,14 @@ export function App() {
           disabled={!loaded}
           showField={showField}
           impact={impact}
+          full={full}
           aiming={view.aiming}
           onImpact={setImpact}
           onAim={(on) => globe.current?.setAiming(on)}
-          onChange={(change) => setSettings((s) => ({ ...s, ...change }))}
+          onChange={(change) => {
+            setScenario(null)
+            setSettings((s) => ({ ...s, ...change }))
+          }}
           onShowField={setShowField}
         />
 
@@ -232,9 +373,15 @@ export function App() {
             <span>{legend.high}</span>
           </div>
         )}
+        <button onClick={copyLink}>{copied || 'Copy link to this Mars'}</button>
       </section>
 
       <div className="zoom">
+        {turned && (
+          <button aria-label="Point north up" title="Point north up" onClick={() => globe.current?.resetHeading()}>
+            N↑
+          </button>
+        )}
         <button aria-label="Zoom in" onClick={() => globe.current?.controls.zoom(0.6)}>
           +
         </button>
@@ -243,7 +390,7 @@ export function App() {
         </button>
       </div>
 
-      <footer>
+      <footer ref={footer}>
         <div className="reading">
           {status === 'error' ? (
             <span role="alert">{error}</span>
@@ -252,7 +399,11 @@ export function App() {
           ) : view.selecting ? (
             'Press at the center of an area and drag outward'
           ) : view.aiming && !reading ? (
-            'Click to strike, or press Enter to hit the center of the view'
+            TOUCH ? (
+              'Tap to strike'
+            ) : (
+              'Click to strike, or press Enter to hit the center of the view'
+            )
           ) : reading ? (
             <>
               <strong>{metres(reading.elevation)}</strong>
@@ -262,7 +413,7 @@ export function App() {
               <span>{degrees(reading.lonDeg, 'E', 'W')}</span>
             </>
           ) : (
-            'Point at the surface to read its elevation'
+            `${TOUCH ? 'Tap' : 'Point at'} the surface to read its elevation`
           )}
           {status === 'sharpening' && <span>Loading detail…</span>}
         </div>
