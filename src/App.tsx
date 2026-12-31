@@ -8,9 +8,10 @@ import { LANDMARKS } from './landmarks.ts'
 import { PRESETS, type Preset } from './presets.ts'
 import { MAX_STRIKES, decode, encode, type Shared } from './share.ts'
 import { craterFor } from './sim/crater.ts'
-import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
-import type { Planet } from './sim/planet.ts'
-import { THIN_SNOW, simulate, type World } from './sim/world.ts'
+import type { Result } from './sim/engine.ts'
+import { loadManifest } from './sim/loadPlanet.ts'
+import { Simulation } from './sim/simulation.ts'
+import { THIN_SNOW, type World } from './sim/world.ts'
 
 const DATA = `${import.meta.env.BASE_URL}data/`
 
@@ -47,7 +48,7 @@ export function App() {
   const [exaggeration, setExaggeration] = useState(linked.exaggeration)
   const [colorMode, setColorMode] = useState(linked.colorMode)
   const [showField, setShowField] = useState(linked.showField)
-  const [planet, setPlanet] = useState<Planet | null>(null)
+  const [simulation, setSimulation] = useState<Simulation | null>(null)
   const [settings, setSettings] = useState(linked.settings)
   const [impact, setImpact] = useState(DEFAULT_IMPACT)
   const [panelOpen, setPanelOpen] = useState(true)
@@ -56,14 +57,8 @@ export function App() {
   const [copied, setCopied] = useState('')
   const [world, setWorld] = useState<World | null>(null)
 
-  // Counts background flood results, so the water is worked out again.
-  const [floods, setFloods] = useState(0)
-  useEffect(() => {
-    if (!planet) return
-    const next = simulate(planet, toControls(settings))
-    setWorld(next)
-    globe.current?.setWorld(next, settings.field)
-  }, [planet, settings, floods])
+  // The answer arrives a moment later, through onResult.
+  useEffect(() => simulation?.run(toControls(settings)), [simulation, settings])
 
   // Keep the address bar in step, so copying it or reloading keeps everything.
   const latest = useRef<Omit<Shared, 'view'>>(linked)
@@ -149,6 +144,7 @@ export function App() {
 
   useEffect(() => {
     let cancelled = false
+    const running = new Set<Simulation>()
     let g: Globe
     try {
       g = new Globe(canvas.current!, labels.current!)
@@ -164,28 +160,55 @@ export function App() {
       setTurned(g.isTurned)
       saveSoon()
     }
+    const fail = (e: unknown) => {
+      if (cancelled) return
+      setError(e instanceof Error ? e.message : String(e))
+      setStatus('error')
+    }
+    const show = ({ world, field }: Result) => {
+      setWorld(world)
+      g.setWorld(world, field)
+    }
     const load = async () => {
       const { levels, detail } = await loadManifest(DATA)
       const usable = levels.filter((l) => l.width <= g.maxTextureSize)
-      for (const [i, level] of usable.entries()) {
-        const next = await loadPlanet(DATA, level)
+      const runs: { simulation: Simulation; first: Promise<Result> }[] = []
+      const start = (i: number) => {
+        if (cancelled || i >= usable.length) return
+        const simulation = new Simulation(DATA, usable[i], toControls(latest.current.settings))
+        running.add(simulation)
+        // Fetch the next map once this one has arrived, while it is worked out.
+        simulation.onMap = () => start(i + 1)
+        const first = new Promise<Result>((resolve, reject) => {
+          simulation.onResult = resolve
+          simulation.onError = reject
+        })
+        first.catch(() => {}) // Dealt with when it is awaited.
+        runs[i] = { simulation, first }
+      }
+      let shown: Simulation | null = null
+      start(0)
+      for (const i of usable.keys()) {
+        const { simulation: next } = runs[i]
+        // Swap maps once the new one is worked out, so nothing flickers.
+        const first = await runs[i].first
         if (cancelled) return
-        next.onFlooded = () => setFloods((n) => n + 1)
-        next.setStrikes(latest.current.settings.strikes)
-        g.setPlanet(next)
+        shown?.dispose()
+        shown = next
+        g.setPlanet(next.map)
         if (i === 0 && linked.view) g.restoreView(linked.view)
-        setPlanet(next)
+        show(first)
+        next.onResult = show
+        next.onError = fail
+        setSimulation(next)
         setStatus(i < usable.length - 1 ? 'sharpening' : 'ready')
       }
       if (detail && usable.length === levels.length) g.setDetail(detail, DATA)
     }
-    load().catch((e: unknown) => {
-      if (cancelled) return
-      setError(e instanceof Error ? e.message : String(e))
-      setStatus('error')
-    })
+    load().catch(fail)
     return () => {
       cancelled = true
+      for (const simulation of running) simulation.dispose()
       g.dispose()
     }
   }, [])

@@ -12,7 +12,8 @@ import { gzipSync } from 'node:zlib'
 import { encodeHeights } from '../src/data/codec.ts'
 import { inflateHeightmap, type HeightmapManifest } from '../src/data/heightmap.ts'
 import { DEG, fromTile, toTile } from '../src/globe/geo.ts'
-import { ICE_BAND_DEG, cellAreaKm2 } from '../src/sim/planet.ts'
+import { ICE_BAND_DEG } from '../src/sim/map.ts'
+import { cellAreaKm2 } from '../src/sim/planet.ts'
 
 const DIR = 'public/data'
 const N = 512

@@ -24,12 +24,16 @@ export class Heightmap implements HeightField {
   min = 0
   max = 0
 
-  constructor(data: Int16Array, width: number, height: number) {
+  /** `range` saves looking for the lowest and highest point, when they are known. */
+  constructor(data: Int16Array, width: number, height: number, range?: { min: number; max: number }) {
     if (data.length !== width * height) throw new Error('Heightmap size mismatch')
     this.data = data
     this.width = width
     this.height = height
-    this.measure()
+    if (range) {
+      this.min = range.min
+      this.max = range.max
+    } else this.measure()
   }
 
   /** Call after changing the data. */

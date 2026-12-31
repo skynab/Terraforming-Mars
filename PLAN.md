@@ -16,7 +16,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 1. **Data:** `npm run data` shrinks the 2.1 GB source file to a detailed map (4.6 km per pixel), a small one that loads first, and 648 close-up tiles (2.3 km per pixel, 36 MB in all) that load only where you zoom in. Water, ice and climate always use the detailed map, so results do not depend on which tiles have loaded.
 2. **Terrain:** Craters change the elevation and ice maps directly. Strikes are kept as an ordered list, and each remembers the map rows it replaced, so undo and reset restore the exact original.
 3. **Flat view:** The globe unrolls smoothly into a flat map. A region is a square tile in its own projection, so it is not stretched, even at the poles.
-4. **Simulation:** One state object feeds a chain of small modules: magnetic field → atmosphere → temperature → ice → water → vegetation. A new tool is a new module plus its controls.
+4. **Simulation:** One state object feeds a chain of small modules: magnetic field → atmosphere → temperature → ice → water → vegetation. A new tool is a new module plus its controls. The chain runs on a background thread and sends the page only the parts of the map that changed, so sliders and the map stay smooth. If a browser refuses the thread, the page runs it instead.
 
 ## Controls
 

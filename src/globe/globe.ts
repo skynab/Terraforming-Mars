@@ -26,7 +26,7 @@ import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heigh
 import { skyColor, temperatureAt } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import { BANDS, ICY } from '../sim/seasons.ts'
-import type { Planet } from '../sim/planet.ts'
+import type { MarsMap } from '../sim/map.ts'
 import { THIN_SNOW, type World } from '../sim/world.ts'
 import { MapControls, START, type Limits, type Pose } from './controls.ts'
 import { DetailTiles, emptyTiles } from './detail.ts'
@@ -130,7 +130,7 @@ export class Globe {
   private showField = false
   private readonly resize: ResizeObserver
   private readonly abort = new AbortController()
-  private map: Planet | null = null
+  private map: MarsMap | null = null
   private world: World | null = null
   private detail: DetailTiles | null = null
   private readonly noTiles = emptyTiles()
@@ -167,6 +167,8 @@ export class Globe {
   private terrainVersion = -1
   private reachVersion = -1
   private lakesVersion = -1
+  /** Whether the whole lake texture has been drawn with, so it can be changed in parts. */
+  private lakesDrawn = false
   private exaggeration = 5
   private pointer: { x: number; y: number } | null = null
   private frame = 0
@@ -289,7 +291,7 @@ export class Globe {
     return this.renderer.capabilities.maxTextureSize
   }
 
-  setPlanet(planet: Planet) {
+  setPlanet(planet: MarsMap) {
     const u = this.material.uniforms
     u.uHeights.value?.dispose()
     u.uIce.value?.dispose()
@@ -306,6 +308,7 @@ export class Globe {
     this.terrainVersion = planet.version
     this.reachVersion = planet.reachVersion
     this.lakesVersion = planet.lakesVersion
+    this.lakesDrawn = false
     this.detail?.setStrikes(planet.strikes)
     this.measureRegion()
     this.refreshPlanet()
@@ -406,6 +409,15 @@ export class Globe {
     }
     if (this.lakesVersion !== this.map.lakesVersion) {
       this.lakesVersion = this.map.lakesVersion
+      const [from, to] = this.map.takeLakeChanges()
+      // Only the rows that changed, once the whole texture is there. Three.js
+      // takes one row at a time, and counts four numbers for each cell.
+      if (this.lakesDrawn) {
+        const { width } = this.map.base
+        for (let row = Math.floor(from / width); row * width < to; row++) {
+          u.uLakes.value.addUpdateRange(row * width * 4, width * 4)
+        }
+      }
       u.uLakes.value.needsUpdate = true
     }
     u.uLakesOn.value = this.map.lakesOn
@@ -743,6 +755,7 @@ export class Globe {
     else this.material.uniforms.uAim.value.z = 0
     const blasting = this.stepBlast(instant)
     this.renderer.render(this.scene, this.camera)
+    this.lakesDrawn = this.map !== null
     this.placeLabels()
     this.updateReading(map, under)
     if (moving) this.adaptDetail(gap)
@@ -814,7 +827,7 @@ export class Globe {
     }
   }
 
-  private updateView(map: Planet) {
+  private updateView(map: MarsMap) {
     const { camera, controls, surface, region } = this
     const scale = this.exaggeration / MARS_RADIUS_M
     const low = this.terrain.min * scale
@@ -862,7 +875,7 @@ export class Globe {
   }
 
   /** Requests close-up tiles wherever the main map is too coarse for the view. */
-  private chooseTiles(map: Planet) {
+  private chooseTiles(map: MarsMap) {
     const { detail, surface, chunks } = this
     if (!detail) return
     const middle = surface.fromLonLat(
@@ -903,7 +916,7 @@ export class Globe {
     return hit && surface.toLonLat(hit.u, hit.v)
   }
 
-  private updateReading(map: Planet, hit: LonLat | null) {
+  private updateReading(map: MarsMap, hit: LonLat | null) {
     if (!this.pointer) return
     const { world } = this
     this.onReading(

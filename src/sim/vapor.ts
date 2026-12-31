@@ -81,6 +81,8 @@ export interface Body {
 
 export interface Snow {
   km3: number
+  /** Thickness in metres for each class of ground: all that snowOf() needs. */
+  thick: Float64Array
   /** Thickness in metres, as ice, on ground with this yearly average. */
   at(lat: number, temperature: number): number
   /**
@@ -90,11 +92,27 @@ export interface Snow {
   edges(metres: number): Float64Array
 }
 
-export const NO_SNOW: Snow = { km3: 0, at: () => 0, edges: () => new Float64Array(BANDS) }
 
 const classOf = ({ lat, temperature }: Spot) =>
   Math.round((lat / Math.PI + 0.5) * (BANDS - 1)) * HOTTEST +
   Math.min(HOTTEST - 1, Math.max(0, Math.floor(temperature / CLASS)))
+
+export const snowOf = (km3: number, thick: Float64Array): Snow => ({
+  km3,
+  thick,
+  at: (lat, temperature) => thick[classOf({ lat, temperature })],
+  edges: (metres) => {
+    const lines = Float64Array.from({ length: BANDS }, (_, band) => {
+      let k = HOTTEST - 1
+      while (k >= 0 && thick[band * HOTTEST + k] < metres) k--
+      return (k + 1) * CLASS
+    })
+    // A bare band next to a snowy one carries the line on, so it can be drawn between them.
+    return lines.map((line, band) => line || Math.max(lines[band - 1] ?? 0, lines[band + 1] ?? 0))
+  },
+})
+
+export const NO_SNOW = snowOf(0, new Float64Array(CLASSES))
 
 /** Moments at which the water is worked out again: always the same, so moving the time slider is smooth. */
 export function* steps(years: number): Generator<number> {
@@ -228,17 +246,5 @@ export function dryOut(
   for (let k = CLASSES - 1; k >= 0; k--) {
     thick[k] = land[k] > 0 ? (depth[k] * 1000) / ICE_DENSITY : (k + 1) % HOTTEST === 0 ? 0 : thick[k + 1]
   }
-  return {
-    km3: snow,
-    at: (lat, temperature) => thick[classOf({ lat, temperature })],
-    edges: (metres) => {
-      const lines = Float64Array.from({ length: BANDS }, (_, band) => {
-        let k = HOTTEST - 1
-        while (k >= 0 && thick[band * HOTTEST + k] < metres) k--
-        return (k + 1) * CLASS
-      })
-      // A bare band next to a snowy one carries the line on, so it can be drawn between them.
-      return lines.map((line, band) => line || Math.max(lines[band - 1] ?? 0, lines[band + 1] ?? 0))
-    },
-  }
+  return snowOf(snow, thick)
 }
