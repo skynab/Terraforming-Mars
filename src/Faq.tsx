@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Popup } from './Popup.tsx'
 
 type Entry = [question: string, answer: string]
@@ -62,6 +63,14 @@ const MARS: Entry[] = [
     'Could we live in air thinner than Earth’s?',
     'Yes, if it held enough oxygen. Some towns on Earth manage with about half of sea level pressure, and Apollo crews lived in about a third of it, breathing nearly pure oxygen. Thick CO2 air could replace the pressure suit with an oxygen mask and warm clothes, but you could not breathe it.',
   ],
+  [
+    'Would we need to restart Mars’s magnetic core first?',
+    'No. Mars loses air so slowly that a new atmosphere would last many millions of years without a magnetic field. Venus has no field of its own, yet its air is about 90 times thicker than Earth’s. A field would block some radiation, but thick air does most of that work. Nobody knows a practical way to restart the core anyway.',
+  ],
+  [
+    'Is there any way to get enough gas?',
+    'Not with today’s technology, but some ideas work on paper. Splitting about a third of the known ice could give enough oxygen to breathe, but would take around 40,000 years of all the energy people use now. Nitrogen could come from Venus or Saturn’s moon Titan, and more CO2 from comets or deep rock, all on an enormous scale. Domes or roofed valleys need only a tiny fraction of the gas, so they are far more realistic.',
+  ],
 ]
 
 const Questions = ({ entries }: { entries: Entry[] }) =>
@@ -72,11 +81,23 @@ const Questions = ({ entries }: { entries: Entry[] }) =>
     </details>
   ))
 
-export const Faq = () => (
-  <Popup title="FAQ" wide>
-    <h3>Using the map</h3>
-    <Questions entries={APP} />
-    <h3>About Mars</h3>
-    <Questions entries={MARS} />
-  </Popup>
-)
+const TABS = [
+  { name: 'Using the map', entries: APP },
+  { name: 'About Mars', entries: MARS },
+]
+
+export function Faq() {
+  const [tab, setTab] = useState(TABS[0])
+  return (
+    <Popup title="FAQ" wide>
+      <div className="views" role="group" aria-label="Topic">
+        {TABS.map((t) => (
+          <button key={t.name} aria-pressed={t === tab} onClick={() => setTab(t)}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+      <Questions entries={tab.entries} />
+    </Popup>
+  )
+}

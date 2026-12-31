@@ -27,7 +27,7 @@ Then open http://localhost:5173.
 - **Air and plants:** change the air pressure and plant cover, and color the map by temperature.
 - **Warming:** add sunlight with orbital mirrors, or an artificial greenhouse gas, and see how much of each it takes.
 - **Meteor strikes:** press *Aim at Mars*, then click. Dragging still moves the map. Enter strikes the center of the view, and Escape stops aiming.
-- **Questions:** *FAQ*, at the bottom of the site, answers a few about the map and about Mars.
+- **Questions:** *FAQ*, at the bottom of the site, answers a few, with one tab about the map and one about Mars.
 - **Modes:** *Sandbox* has no limits. *Realistic* uses only the water and CO2 Mars is known to have, and adds a timeline.
 
 The climate model is simplified. PLAN.md lists which numbers are published and which are estimates.

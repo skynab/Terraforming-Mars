@@ -169,10 +169,12 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-dialog.wide { width: min(520px, calc(100vw - 32px)); }
+/* Fixed near the top, so the tabs stay put when the height changes. */
+dialog.wide { width: min(520px, calc(100vw - 32px)); margin-top: 10dvh; max-height: 80dvh; }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog > div { padding: 16px; }
 dialog h2 { margin: 0; font-size: 18px; }
+dialog .views { margin: 12px 0 4px; }
 dialog h3 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
 dialog ul { margin: 0; padding-left: 18px; font-size: 13px; }
 dialog .note { margin: 12px 0; }
