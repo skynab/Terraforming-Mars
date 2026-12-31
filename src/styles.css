@@ -79,6 +79,7 @@ details { border-bottom: 1px solid var(--line); }
 summary { padding: 8px 0; font-weight: 600; cursor: pointer; }
 .tool { display: grid; gap: 10px; padding-bottom: 12px; }
 .tool[disabled] { opacity: 0.5; }
+.tools > .tool { padding-top: 10px; border-bottom: 1px solid var(--line); }
 .choices { display: grid; gap: 4px; }
 .labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .pole {

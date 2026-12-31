@@ -15,7 +15,9 @@ import {
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
 import type { Strike } from './crater.ts'
-import type { Outcome, Planet } from './planet.ts'
+import { NORTH_BASIN } from './flood.ts'
+import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
+import { NO_SNOW, dryOut, type Body, type Snow } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
 export const POLAR_CO2 = 6
@@ -23,6 +25,8 @@ export const POLAR_CO2 = 6
 export const SOIL_CO2 = 14
 /** Lowest air pressure for normal plant growth, about 10 kPa. */
 export const PLANT_PRESSURE = 100
+/** Thinnest snow that counts as cover, in metres of ice. */
+export const THIN_SNOW = 0.1
 /** Coldest yearly average for plants: roughly Arctic tundra. */
 export const PLANT_TEMPERATURE = FREEZING - 10
 
@@ -62,6 +66,12 @@ export interface World {
   seaState: WaterState | null
   /** Share of the lake area that is liquid, 0 to 1. */
   liquidLakes: number
+  /** Water that evaporated and fell again as snow. Its depth goes by the temperature in `before`. */
+  snow: Snow
+  /** Climate when the changes were made, before any air was lost. */
+  before: Climate
+  /** Share of the planet with at least THIN_SNOW, 0 to 1. */
+  snowCover: number
   /** Whether cold water is drawn as ice. */
   freezes: boolean
   plants: {
@@ -83,7 +93,7 @@ const SPOTS = Array.from({ length: 12_000 }, (_, i, n = 12_000) => ({
 
 const spotCache = new WeakMap<
   Planet,
-  { melt: number; version: number; reachVersion: number; ground: Float32Array; ice: Float32Array; reach: Float32Array; lake: Float32Array }
+  { melt: number; version: number; reachVersion: number; ground: Float32Array; ice: Float32Array; reach: Float32Array }
 >()
 
 function spotsOf(planet: Planet, melt: number) {
@@ -96,10 +106,41 @@ function spotsOf(planet: Planet, melt: number) {
     ground: Float32Array.from(SPOTS, (s) => planet.ground(s.lon, s.lat)),
     ice: Float32Array.from(SPOTS, (s) => planet.iceLeft(s.lon, s.lat)),
     reach: Float32Array.from(SPOTS, (s) => planet.reachAt(s.lon, s.lat)),
-    lake: Float32Array.from(SPOTS, (s) => planet.lakeAt(s.lon, s.lat)),
   }
   spotCache.set(planet, fresh)
   return fresh
+}
+
+const lakeCache = new WeakMap<Planet, { version: number; lake: Float32Array }>()
+
+function lakesAt(planet: Planet) {
+  const cached = lakeCache.get(planet)
+  if (cached?.version === planet.lakesVersion) return cached.lake
+  const lake = Float32Array.from(SPOTS, (s) => planet.lakeAt(s.lon, s.lat))
+  lakeCache.set(planet, { version: planet.lakesVersion, lake })
+  return lake
+}
+
+/** Lets the water evaporate and snow out for some years, and lowers the sea and lakes to match. */
+function weather(planet: Planet, c: Controls, climate: Climate, { seaLevel, sea, lakes }: Water): Snow {
+  const { ground, reach } = spotsOf(planet, c.melt)
+  const warmth = (lat: number, height: number) => temperatureAt(climate, lat, height)
+  const bodies: Body[] = lakes.map((lake) => ({
+    surface: [{ temperature: warmth(lake.lat, lake.level), share: 1 }],
+    areaKm2: () => lake.areaKm2(),
+    lower: (metres) => lake.lower(metres),
+  }))
+  if (sea) {
+    const under = SPOTS.filter((_, i) => ground[i] < seaLevel && reach[i] < seaLevel)
+    const spots = under.length ? under : [NORTH_BASIN]
+    bodies.push({
+      surface: spots.map(({ lat }) => ({ temperature: warmth(lat, seaLevel), share: 1 / spots.length })),
+      areaKm2: () => sea.areaKm2(),
+      lower: (metres) => sea.lower(metres),
+    })
+  }
+  const land = SPOTS.map(({ lat }, i) => warmth(lat, ground[i]))
+  return dryOut(bodies, land, MARS_AREA_KM2 / SPOTS.length, c.sunlight, c.years)
 }
 
 /** Pressure left after losing air at a steady rate for some years. */
@@ -114,9 +155,8 @@ export const yearsToLose = (pressure: number, lossRate: number) =>
 export function simulate(planet: Planet, c: Controls): World {
   const realistic = c.mode === 'realistic'
   const lossRate = LOSS_TODAY * lossFactor(c.field)
-  const pressure = realistic
-    ? pressureAfter(PRESSURE_TODAY + POLAR_CO2 * c.melt + c.soilCO2, lossRate, c.years)
-    : c.pressure
+  const firstPressure = realistic ? PRESSURE_TODAY + POLAR_CO2 * c.melt + c.soilCO2 : c.pressure
+  const pressure = realistic ? pressureAfter(firstPressure, lossRate, c.years) : c.pressure
   const climate = climateFor(pressure, c)
   const mirrorsOnly = climateFor(pressure, { sunlight: c.sunlight, gas: 0 }).mean
   const warming = {
@@ -125,8 +165,16 @@ export function simulate(planet: Planet, c: Controls): World {
   }
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
   planet.setStrikes(c.strikes)
-  const water = planet.apply({ melt: c.melt, sea: realistic ? 'meltwater' : c.sea })
-  const { ground, ice, reach, lake } = spotsOf(planet, c.melt)
+  const before = climateFor(firstPressure, c)
+  let snow = NO_SNOW
+  const water = planet.apply({
+    melt: c.melt,
+    sea: realistic ? 'meltwater' : c.sea,
+    dry: realistic && c.years > 0 ? (water) => (snow = weather(planet, c, before, water)) : undefined,
+  })
+  const { ground, ice, reach } = spotsOf(planet, c.melt)
+  const lake = lakesAt(planet)
+  const snowy = SPOTS.map(({ lat }, i) => snow.at(temperatureAt(before, lat, ground[i])) >= THIN_SNOW)
 
   const states = { frozen: 0, liquid: 0, boiling: 0 }
   const land: number[] = []
@@ -136,7 +184,7 @@ export function simulate(planet: Planet, c: Controls): World {
   SPOTS.forEach(({ lat }, i) => {
     if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) states[stateAt(lat, water.seaLevel)]++
     else if (planet.lakesOn && ground[i] < lake[i]) lakeStates[stateAt(lat, lake[i])]++
-    else if (ice[i] < 5) land.push(i)
+    else if (ice[i] < 5 && !snowy[i]) land.push(i)
   })
   // Lakes too small to hold one of the places are judged by the largest.
   let inLakes = lakeStates.frozen + lakeStates.liquid + lakeStates.boiling
@@ -177,6 +225,9 @@ export function simulate(planet: Planet, c: Controls): World {
     dose,
     seaState,
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
+    snow,
+    before,
+    snowCover: snowy.filter(Boolean).length / SPOTS.length,
     freezes: realistic,
     plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing },
   }

@@ -40,7 +40,7 @@ const logScale = (min: number, max: number) => ({
   from: (p: number) => (p <= 0 ? 0 : min * (max / min) ** ((p - 1) / 99)),
 })
 const FIELD = logScale(10, 60_000)
-const YEARS = logScale(1e6, 4e9)
+const YEARS = logScale(1, 4e9)
 const PRESSURE = logScale(6.1, 3000)
 const GAS = logScale(0.001, MAX_GAS)
 const METEOR = logScale(2000, 100_000)
@@ -145,6 +145,20 @@ export function Tools(props: {
 
   return (
     <div className="tools">
+      {realistic && (
+        <fieldset className="tool" disabled={disabled}>
+          <Slider
+            label="Time passed"
+            shown={format.years(s.years)}
+            min={0}
+            max={100}
+            step={0.5}
+            value={YEARS.to(s.years)}
+            onChange={(v) => onChange({ years: tidy(YEARS.from(v)) })}
+          />
+          <p className="note">Over time, water dries up and falls as snow, and air is lost to space.</p>
+        </fieldset>
+      )}
       <Tool title="Water and ice" open disabled={disabled}>
         <Slider
           label="Polar ice melted"
@@ -185,6 +199,12 @@ export function Tools(props: {
               ['Dry basins below sea level', format.percent(w.water.cutOff)],
               ['Water in the sea', format.cubicKm(w.water.waterKm3 - w.water.lakesKm3)],
               ...(w.water.largestLake ? lakeRows(w.water.lakesKm3, w.water.largestLake, w.liquidLakes) : []),
+              ...(w.snow.km3 >= 1
+                ? ([
+                    ['Fallen as snow', format.cubicKm(w.snow.km3)],
+                    ['Mars under new snow', format.percent(w.snowCover)],
+                  ] as [string, string][])
+                : []),
               ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
               ['Deepest point', format.metres(w.water.deepest)],
               [realistic ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
@@ -291,25 +311,15 @@ export function Tools(props: {
 
       <Tool title="Air and temperature" disabled={disabled}>
         {realistic ? (
-          <>
-            <Slider
-              label="CO2 from soil and rock"
-              shown={format.millibar(s.soilCO2)}
-              min={0}
-              max={SOIL_CO2}
-              step={0.5}
-              value={s.soilCO2}
-              onChange={(soilCO2) => onChange({ soilCO2 })}
-            />
-            <Slider
-              label="Time passed"
-              shown={format.years(s.years)}
-              min={0}
-              max={100}
-              value={YEARS.to(s.years)}
-              onChange={(v) => onChange({ years: tidy(YEARS.from(v)) })}
-            />
-          </>
+          <Slider
+            label="CO2 from soil and rock"
+            shown={format.millibar(s.soilCO2)}
+            min={0}
+            max={SOIL_CO2}
+            step={0.5}
+            value={s.soilCO2}
+            onChange={(soilCO2) => onChange({ soilCO2 })}
+          />
         ) : (
           <Slider
             label="Air pressure"

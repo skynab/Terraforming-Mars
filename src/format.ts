@@ -20,6 +20,7 @@ export const nanotesla = (v: number) => `${grouped(v)} nT`
 
 export function years(v: number): string {
   if (v === 0) return 'Now'
+  if (v === 1) return '1 year'
   if (v >= 1e12) return 'over a trillion years'
   if (v >= 1e9) return `${grouped(v / 1e9, 1)} billion years`
   if (v >= 1e6) return `${grouped(v / 1e6, v < 1e7 ? 1 : 0)} million years`

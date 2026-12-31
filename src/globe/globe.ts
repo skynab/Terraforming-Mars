@@ -23,10 +23,10 @@ import {
   WebGLRenderer,
 } from 'three'
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
-import { LAPSE, skyColor } from '../sim/climate.ts'
+import { LAPSE, skyColor, temperatureAt } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import type { Planet } from '../sim/planet.ts'
-import type { World } from '../sim/world.ts'
+import { THIN_SNOW, type World } from '../sim/world.ts'
 import { MapControls, START, type Limits, type Pose } from './controls.ts'
 import { DetailTiles, emptyTiles } from './detail.ts'
 import { DEG, clamp, toTile, type LonLat } from './geo.ts'
@@ -92,6 +92,8 @@ export interface Reading {
   depth: number
   /** Ice thickness, in metres. */
   ice: number
+  /** Thickness of water that fell as snow, in metres of ice. */
+  snow: number
 }
 
 /** Draws the planet. Knows nothing about React or the control panel. */
@@ -128,6 +130,7 @@ export class Globe {
   private readonly resize: ResizeObserver
   private readonly abort = new AbortController()
   private map: Planet | null = null
+  private world: World | null = null
   private detail: DetailTiles | null = null
   private readonly noTiles = emptyTiles()
   private detailChecked = 0
@@ -162,6 +165,7 @@ export class Globe {
   private blastStart: number | null = null
   private terrainVersion = -1
   private reachVersion = -1
+  private lakesVersion = -1
   private exaggeration = 5
   private pointer: { x: number; y: number } | null = null
   private frame = 0
@@ -187,6 +191,8 @@ export class Globe {
         uSun: { value: new Vector3(1, 0, 0) },
         uColorMode: { value: 0 },
         uClimate: { value: new Vector3() },
+        uBefore: { value: new Vector3() },
+        uSnow: { value: new Vector2() },
         uFreezes: { value: false },
         uPlants: { value: new Vector2(HUGE, HUGE) },
         uAurora: { value: new Vector4() },
@@ -292,6 +298,7 @@ export class Globe {
     this.map = planet
     this.terrainVersion = planet.version
     this.reachVersion = planet.reachVersion
+    this.lakesVersion = planet.lakesVersion
     this.detail?.setStrikes(planet.strikes)
     this.measureRegion()
     this.refreshPlanet()
@@ -389,6 +396,9 @@ export class Globe {
     if (this.reachVersion !== this.map.reachVersion) {
       this.reachVersion = this.map.reachVersion
       u.uReach.value.needsUpdate = true
+    }
+    if (this.lakesVersion !== this.map.lakesVersion) {
+      this.lakesVersion = this.map.lakesVersion
       u.uLakes.value.needsUpdate = true
     }
     u.uLakesOn.value = this.map.lakesOn
@@ -402,6 +412,11 @@ export class Globe {
     const u = this.material.uniforms
     const { climate, pressure, plants } = world
     u.uClimate.value.set(climate.equator, climate.pole, LAPSE)
+    this.world = world
+    u.uBefore.value.set(world.before.equator, world.before.pole, LAPSE)
+    // Snow fades out over at least 2 degrees, so its edge is not a hard line.
+    const clear = world.snow.edge(THIN_SNOW)
+    u.uSnow.value.set(Math.min(world.snow.edge(1), clear - 2), clear)
     u.uFreezes.value = world.freezes
     u.uPlants.value.set(
       clamp(plants.minTemperature, -HUGE, HUGE),
@@ -876,8 +891,10 @@ export class Globe {
 
   private updateReading(map: Planet, hit: LonLat | null) {
     if (!this.pointer) return
+    const { world } = this
     this.onReading(
       hit && {
+        snow: world?.snow.at(temperatureAt(world.before, hit.lat, map.sample(hit.lon, hit.lat))) ?? 0,
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
         elevation: this.groundAt(hit.lon, hit.lat),

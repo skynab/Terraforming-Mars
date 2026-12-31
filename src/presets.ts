@@ -21,6 +21,11 @@ export const PRESETS: Preset[] = [
     settings: { mode: 'realistic', melt: 1, soilCO2: 14 },
   },
   {
+    name: 'Lakes that do not last',
+    note: 'All the ice melted, with the most warming on offer, 300 years on. Lakes are drying out and falling as snow on the coldest ground. Try the time slider.',
+    settings: { mode: 'realistic', melt: 1, soilCO2: 14, sunlight: 1, gas: 1, years: 300 },
+  },
+  {
     name: 'Ancient ocean',
     note: 'A sea at about −3,790 m, one proposed shoreline of an ancient northern ocean.',
     settings: { seaLevel: -3790, pressure: 1000 },

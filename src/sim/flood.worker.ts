@@ -4,6 +4,6 @@ import { solve, type Task } from './flood.ts'
 onmessage = ({ data }: MessageEvent<Task>) => {
   const solved = solve(data)
   const { unmelted, reach, sooner, lakes } = solved
-  const parts = [unmelted, reach, sooner, lakes.cells, lakes.levels]
+  const parts = [unmelted, reach, sooner, lakes.cells, lakes.levels, lakes.depths]
   postMessage(solved, { transfer: parts.map((part) => part.buffer as ArrayBuffer) })
 }

@@ -229,6 +229,8 @@ ${common}
 uniform vec3 uSun;
 uniform int uColorMode;    // 0 natural, 1 elevation, 2 temperature
 uniform vec3 uClimate;     // equator and pole temperature, cooling per metre
+uniform vec3 uBefore;      // the same, before any air was lost
+uniform vec2 uSnow;        // ground colder than x is under snow, warmer than y is clear
 uniform bool uFreezes;
 uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
@@ -247,8 +249,8 @@ ${ramp('surfaceColor', SURFACE_STOPS)}
 ${ramp('temperatureColor', TEMPERATURE_STOPS)}
 
 // Copy of temperatureAt() in climate.ts.
-float temperatureAt(float lat, float height) {
-  return uClimate.x - (uClimate.x - uClimate.y) * pow(abs(sin(lat)), 1.5) - uClimate.z * height;
+float temperatureAt(vec3 climate, float lat, float height) {
+  return climate.x - (climate.x - climate.y) * pow(abs(sin(lat)), 1.5) - climate.z * height;
 }
 
 float hash(vec3 p) {
@@ -266,6 +268,7 @@ float noise(vec3 x) {
 }
 
 const vec3 ICE = vec3(0.86, 0.89, 0.92);
+const vec3 SNOW = vec3(0.93, 0.95, 0.97);
 
 vec3 waterColor(float depth) {
   vec3 shelf = mix(vec3(0.24, 0.52, 0.55), vec3(0.09, 0.30, 0.45), clamp(depth / 600.0, 0.0, 1.0));
@@ -310,7 +313,7 @@ void main() {
 
   // Direction from the planet's centre, with longitude 0 facing +z.
   vec3 out3 = vec3(cos(ll.y) * sin(ll.x), sin(ll.y), cos(ll.y) * cos(ll.x));
-  float temperature = temperatureAt(ll.y, max(h, sea));
+  float temperature = temperatureAt(uClimate, ll.y, max(h, sea));
   vec3 color = surfaceColor(h);
   if (uColorMode == 1) color = elevationColor(h);
   if (uColorMode == 2) color = temperatureColor(temperature - 273.15);
@@ -337,6 +340,12 @@ void main() {
     if (uColorMode == 2) body = mix(body, temperatureColor(temperature - 273.15), 0.8);
     vec3 water = body * (0.3 + 0.9 * max(dot(up, uSun), 0.0)) + glint * (1.0 - frozen);
     color = mix(color, water, wet);
+  }
+
+  if (uSnow.y > 0.0 && uColorMode != 2) {
+    float snow = 1.0 - smoothstep(uSnow.x, uSnow.y, temperatureAt(uBefore, ll.y, max(h, sea)));
+    vec3 light = SNOW * (0.22 + max(dot(normalize(mix(n, up, wet)), uSun), 0.0));
+    color = mix(color, light, snow * (uColorMode == 0 ? 0.95 : 0.4));
   }
 
   if (uAurora.w > 0.0) {

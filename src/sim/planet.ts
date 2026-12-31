@@ -3,6 +3,7 @@ import type { LonLat } from '../globe/geo.ts'
 import { shaper, type Strike } from './crater.ts'
 import { Hypsometry } from './hypsometry.ts'
 import { NORTH_BASIN, cellAt, solve, spread, type Solved, type Task } from './flood.ts'
+import { DryingLake } from './drying.ts'
 import { NO_LAKE, type Pour } from './lakes.ts'
 
 /** Ice thickness is stored for latitudes within this many degrees of each pole. */
@@ -31,6 +32,15 @@ export interface Settings {
   melt: number
   /** Sea level in metres, or 'meltwater' to use only water from the ice. */
   sea: number | 'meltwater'
+  /** Takes water out of the sea and lakes before they are drawn. */
+  dry?: (water: Water) => void
+}
+
+/** Water that can be lowered. Only comes from the ice, never from a chosen sea level. */
+export interface Water {
+  seaLevel: number
+  sea: { areaKm2(): number; lower(metres: number): number } | null
+  lakes: DryingLake[]
 }
 
 export interface LakeInfo extends LonLat {
@@ -88,6 +98,8 @@ function lossFor({ volume, areaByThickness }: Cap, melt: number): number {
   return hi
 }
 
+type LakeTotals = NonNullable<Solved['lakes']['totals']>
+
 /** Mars as it currently is: terrain with craters, minus melted ice, plus the sea. */
 export class Planet implements HeightField {
   readonly base: Heightmap
@@ -115,8 +127,14 @@ export class Planet implements HeightField {
   /** Surface height of the lake on each cell, or NO_LAKE. They only count while `lakesOn`. */
   readonly lakes: Int16Array
   lakesOn = false
-  private lakeCells: Int32Array = new Int32Array(0)
-  private lakeTotals: Solved['lakes']['totals'] | null = null
+  /** Goes up whenever `lakes` changes. */
+  lakesVersion = 0
+  private solvedLakes: Solved['lakes'] | null = null
+  /** The same lakes in a form that can dry out, made when first needed. */
+  private drying: DryingLake[] | null = null
+  /** Whether `lakes` shows them full, before any drying. */
+  private lakesFull = true
+  private rowAreas: Float64Array
   /** `reach` with no ice melted, or null when the terrain has changed since. */
   private unmelted: Int16Array | null
   /** Cells where the sea starts, and their original heights. */
@@ -158,6 +176,7 @@ export class Planet implements HeightField {
     this.reached = new Hypsometry(this.lowest, this.highest)
     this.fixedReached = new Hypsometry(this.lowest, this.highest)
     this.bands = new Int16Array(ice.length)
+    this.rowAreas = Float64Array.from({ length: base.height }, (_, row) => cellAreaKm2(base.width, base.height, row))
     this.measureIce()
     this.measureLand()
     const { data, width, height } = base
@@ -221,7 +240,7 @@ export class Planet implements HeightField {
         south: this.caps[1].volume * this.melt * WATER_PER_ICE,
         blasted: this.struck.flatMap(({ blasted }) => blasted ?? []),
         firstSea: this.firstSea,
-        areas: Float64Array.from({ length: height }, (_, row) => cellAreaKm2(width, height, row)),
+        areas: this.rowAreas.slice(),
         lowest: this.lowest,
         highest: this.highest,
       },
@@ -244,10 +263,10 @@ export class Planet implements HeightField {
     this.unmelted = unmelted
     this.reach.set(reach)
     this.reachVersion++
-    for (const i of this.lakeCells) this.lakes[i] = NO_LAKE
-    lakes.cells.forEach((i, n) => (this.lakes[i] = lakes.levels[n]))
-    this.lakeCells = lakes.cells
-    this.lakeTotals = lakes.totals
+    for (const i of this.solvedLakes?.cells ?? []) this.lakes[i] = NO_LAKE
+    this.solvedLakes = lakes
+    this.drying = null
+    this.fillLakes()
     if (terrainChanged) this.measureReach()
 
     reached.copy(this.fixedReached)
@@ -261,6 +280,38 @@ export class Planet implements HeightField {
       reached.addReached(bands, reach, start, start + width, cellAreaKm2(width, height, row), offset)
     }
     reached.finish()
+  }
+
+  private fillLakes() {
+    const { cells, levels } = this.solvedLakes!
+    for (let n = 0; n < cells.length; n++) this.lakes[cells[n]] = levels[n]
+    this.lakesFull = true
+    this.lakesVersion++
+  }
+
+  /** Lowers the lakes on the map to match, and adds up what is left. */
+  private showDried(lakes: DryingLake[], seaLevel: number) {
+    const { cells, depths, list } = this.solvedLakes!
+    const totals = { km3: 0, areaKm2: 0, belowSeaKm2: 0, deepest: 0, toSeaKm3: this.solvedLakes!.totals?.toSeaKm3 ?? 0, largest: null as LakeTotals['largest'] }
+    lakes.forEach((lake, k) => {
+      const { drop } = lake
+      const { level, bottom, start } = list[k]
+      const now = level - drop
+      const end = list[k + 1]?.start ?? cells.length
+      for (let n = start; n < end; n++) {
+        const wet = depths[n] > drop
+        this.lakes[cells[n]] = wet ? Math.round(now) : NO_LAKE
+        if (wet && level - depths[n] < seaLevel) totals.belowSeaKm2 += this.rowAreas[Math.floor(cells[n] / this.base.width)]
+      }
+      const km3 = lake.km3()
+      totals.km3 += km3
+      totals.areaKm2 += lake.areaKm2()
+      if (km3 > 0) totals.deepest = Math.max(totals.deepest, depths[start] - drop)
+      if (km3 > (totals.largest?.km3 ?? 0)) totals.largest = { level: now, bottom, km3, areaKm2: lake.areaKm2() }
+    })
+    this.lakesFull = false
+    this.lakesVersion++
+    return totals
   }
 
   private async solveSoon() {
@@ -435,13 +486,31 @@ export class Planet implements HeightField {
   }
 
   /** Changes the planet to match the controls and reports what happened. */
-  apply({ melt, sea }: Settings): Outcome {
+  apply({ melt, sea, dry }: Settings): Outcome {
     if (melt !== this.melt) this.applyMelt(melt)
     const { land, reached } = this
     this.lakesOn = sea === 'meltwater'
     // Southern meltwater gathers in lakes, and only what runs that far joins the sea.
-    const lakes = this.lakesOn ? this.lakeTotals : null
-    const level = sea === 'meltwater' ? reached.levelFor(this.meltwaterOf(0) + (lakes?.toSeaKm3 ?? 0)) : sea
+    let lakes: LakeTotals | null = this.lakesOn ? (this.solvedLakes?.totals ?? null) : null
+    let level = sea === 'meltwater' ? reached.levelFor(this.meltwaterOf(0) + (lakes?.toSeaKm3 ?? 0)) : sea
+    if (dry && this.lakesOn && (lakes || reached.volumeAt(level) > 0)) {
+      const drying = this.dryingLakes()
+      dry({
+        seaLevel: level,
+        sea: {
+          areaKm2: () => reached.areaAt(level),
+          lower: (metres) => {
+            const before = reached.volumeAt(level)
+            const lost = Math.min(before, (metres / 1000) * reached.areaAt(level))
+            // A trace of water that no longer covers anything is gone.
+            level = before - lost < 0.01 ? reached.levelFor(0) : reached.levelFor(before - lost)
+            return before - reached.volumeAt(level)
+          },
+        },
+        lakes: drying,
+      })
+      if (lakes) lakes = this.showDried(drying, level)
+    } else if (!this.lakesFull) this.fillLakes()
     const seaKm3 = reached.volumeAt(level)
     this.seaLevel = seaKm3 > 0 ? level : -Infinity
     const wet = reached.areaAt(level)
@@ -462,6 +531,22 @@ export class Planet implements HeightField {
       meltwaterKm3: this.meltwaterOf(0) + this.meltwaterOf(1),
       iceLeftKm3: this.totalIceKm3 * (1 - melt),
     }
+  }
+
+  /** The lakes, all full. */
+  private dryingLakes(): DryingLake[] {
+    if (!this.drying) {
+      const { cells, depths, list } = this.solvedLakes!
+      const { width, height } = this.base
+      const areas = new Float64Array(cells.length)
+      for (let n = 0; n < cells.length; n++) areas[n] = this.rowAreas[Math.floor(cells[n] / width)]
+      this.drying = list.map(({ start, level, bottom }, k) => {
+        const end = list[k + 1]?.start ?? cells.length
+        return new DryingLake(depths.subarray(start, end), areas.subarray(start, end), level, lonLatOf(bottom, width, height).lat)
+      })
+    }
+    for (const lake of this.drying) lake.drop = 0
+    return this.drying
   }
 
   /** Height of the drawn surface: land, ice, sea or lake. */

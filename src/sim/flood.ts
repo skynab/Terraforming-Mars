@@ -56,6 +56,14 @@ export interface Meltwater {
   highest: number
 }
 
+export interface LakeShape {
+  /** Its cells run from here up to the next lake's. */
+  start: number
+  level: number
+  /** Its lowest cell. */
+  bottom: number
+}
+
 export interface Solved {
   unmelted: Int16Array
   /** The same with the melted ice gone. The sea reaches a cell once it is above this. */
@@ -66,6 +74,9 @@ export interface Solved {
     /** Cells under lakes, and the height of the surface there in whole metres. */
     cells: Int32Array
     levels: Int16Array
+    /** Metres of water over each cell. Lakes follow each other, each with its deepest cells first. */
+    depths: Float32Array
+    list: LakeShape[]
     totals: {
       km3: number
       areaKm2: number
@@ -92,7 +103,7 @@ export function solve(task: Task): Solved {
 /** Where the southern meltwater goes. */
 function southernLakes({ data, width, bands, water }: Task, reach: Int16Array): Solved['lakes'] {
   if (!water || water.south + water.blasted.length === 0) {
-    return { cells: new Int32Array(0), levels: new Int16Array(0), totals: null }
+    return { cells: new Int32Array(0), levels: new Int16Array(0), depths: new Float32Array(0), list: [], totals: null }
   }
   const { areas, north, south, blasted, firstSea } = water
   const height = data.length / width
@@ -135,6 +146,8 @@ function southernLakes({ data, width, bands, water }: Task, reach: Int16Array): 
   const count = lakes.reduce((n, lake) => n + lake.cells.length, 0)
   const cells = new Int32Array(count)
   const levels = new Int16Array(count)
+  const depths = new Float32Array(count)
+  const list: LakeShape[] = []
   const totals = { km3: 0, areaKm2: 0, belowSeaKm2: 0, deepest: 0, toSeaKm3, largest: null as Omit<Lake, 'cells'> | null }
   let n = 0
   for (const { cells: under, ...lake } of lakes) {
@@ -142,13 +155,16 @@ function southernLakes({ data, width, bands, water }: Task, reach: Int16Array): 
     totals.areaKm2 += lake.areaKm2
     totals.deepest = Math.max(totals.deepest, lake.level - ground[lake.bottom])
     if (lake.km3 > (totals.largest?.km3 ?? 0)) totals.largest = lake
+    list.push({ start: n, level: lake.level, bottom: lake.bottom })
+    under.sort((a, b) => ground[a] - ground[b])
     for (const cell of under) {
       if (ground[cell] < level) totals.belowSeaKm2 += areas[Math.floor(cell / width)]
       cells[n] = cell
+      depths[n] = lake.level - ground[cell]
       levels[n++] = Math.round(lake.level)
     }
   }
-  return { cells, levels, totals }
+  return { cells, levels, depths, list, totals }
 }
 
 /** Solves the unmelted map, visiting cells from the lowest pass upward. */

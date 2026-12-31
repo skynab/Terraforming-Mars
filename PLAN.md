@@ -116,6 +116,29 @@ When only water from the ice is used, southern meltwater is followed downhill in
 - **Least certain part:** the ground under the southern ice is our estimate, and it decides which way the water runs.
 - **Chosen sea level:** in Sandbox, setting the sea level by hand shows only the sea, without lakes.
 
+## Evaporation and snow
+
+In Realistic mode, *Time passed* also moves water. Water leaves any surface that is damper than the air above it, and falls as snow wherever the ground is colder than the air's dew point. No water is lost on the way. Early on, snow covers a wide area, and later it gathers on the coldest ground.
+
+| Part | Used in the simulation | Basis |
+|---|---|---|
+| Vapor pressure | Standard formula over ice, and over water above freezing | Murphy & Koop 2005 |
+| Rate | Difference in dampness × 4 m/s wind × 0.003 | Winds of [a few meters per second](https://ntrs.nasa.gov/citations/19760058641) at the Viking landers. The 0.003 is our estimate for smooth ground. |
+| Upper limit | Half of the sunlight goes into evaporation: about 0.8 m of water a year without mirrors | Our assumption |
+| Thickest snow | 3 km, after which ice spreads to the next coldest ground | Our estimate, about as thick as today's caps |
+
+Lakes and sea lose depth, not a share of their volume, so shallow water goes first. With all the ice melted and all known CO2 released:
+
+| Warming | After 1,000 years | After 100,000 years |
+|---|---|---|
+| None | 99% of the water is still in the sea and lakes | 75% |
+| Full greenhouse gas | 80% | 41% |
+| Gas and doubled sunlight | 43% | Under 1% |
+
+- **The general idea is established:** climate models of early Mars also move ice to [cold high ground](https://arxiv.org/pdf/1207.3993).
+- **Speeds are rough.** Temperatures are yearly averages. Real evaporation is mostly in summer and around noon, so water could go considerably faster.
+- **Left out:** seasons, rain, clouds, snow melting or raising the ground, and air growing colder as it thins. Ice that has not been melted with the slider stays where it is.
+
 ## Phases
 
 1. **Globe (built):** data script, 3D terrain, move and zoom, elevation on hover. *Done when Olympus Mons and Hellas Basin show the right heights.*
@@ -133,6 +156,6 @@ Phases 1–3 make a usable first release.
 
 - **Slower devices:** detail adjusts automatically, and the first view uses only the small map. On Intel HD 630 graphics, close views over the poles run at about 20 frames per second, a little slower than the equator.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
-- **All at once:** meltwater is placed as if all the ice melted in one go. Slow melting, evaporation and soaking into the ground are left out.
+- **All at once:** meltwater is placed as if all the ice melted in one go, and only then starts to dry up. Slow melting and soaking into the ground are left out.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.
 - **Data terms:** USGS lists use constraints as "None", but no explicit license was found. Check its policy before launch and keep the credit on the page.

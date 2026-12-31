@@ -10,7 +10,7 @@ import { MAX_STRIKES, decode, encode, type Shared } from './share.ts'
 import { craterFor } from './sim/crater.ts'
 import { loadManifest, loadPlanet } from './sim/loadPlanet.ts'
 import type { Planet } from './sim/planet.ts'
-import { simulate, type World } from './sim/world.ts'
+import { THIN_SNOW, simulate, type World } from './sim/world.ts'
 
 const DATA = `${import.meta.env.BASE_URL}data/`
 
@@ -411,6 +411,7 @@ export function App() {
             <>
               <strong>{metres(reading.elevation)}</strong>
               {reading.depth > 0 && <span>{metres(reading.depth)} under water</span>}
+              {reading.snow >= THIN_SNOW && <span>{metres(Math.max(1, reading.snow))} of new snow</span>}
               {reading.depth === 0 && reading.ice >= 5 && <span>{metres(reading.ice)} of ice</span>}
               <span>{degrees(reading.latDeg, 'N', 'S')}</span>
               <span>{degrees(reading.lonDeg, 'E', 'W')}</span>
