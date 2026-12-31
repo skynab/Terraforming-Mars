@@ -1,5 +1,5 @@
 import { LAPSE, SCALE_HEIGHT } from '../sim/climate.ts'
-import { BANDS, CARRIED, GROUND, ICY, STEFAN, SWINGS, YEARLY } from '../sim/seasons.ts'
+import { BANDS, CARRIED, FROST_SLOPE, GROUND, ICY, STEFAN, SWINGS, YEARLY } from '../sim/seasons.ts'
 
 const common = /* glsl */ `
 precision highp float;
@@ -241,9 +241,9 @@ uniform bool uSnowOn;
 uniform vec2 uSnow[BANDS]; // by latitude: ground colder than x is under snow, warmer than y is clear
 uniform float uPush[BANDS];    // season shown, as in seasons.ts
 uniform float uWarmest[BANDS]; // warmest month, for plants
-uniform float uFrost;      // temperature at which CO2 freezes
+uniform float uFrostLog;   // for the temperature at which CO2 freezes, as frostLog() in seasons.ts
 uniform float uPlanet;     // average temperature of the planet
-uniform float uFrostLine[BANDS]; // ground with a colder yearly average is under CO2 frost
+uniform vec2 uFrostLine[BANDS]; // ground with a colder yearly average is under CO2 frost: at height zero, and the change per metre
 uniform bool uFreezes;
 uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
@@ -347,8 +347,9 @@ void main() {
   float sunny = mix(YEARLY[south], YEARLY[south + 1], band);
   float average = temperatureAt(uClimate, sunny, ${GROUND}, ll.y, max(h, sea));
   // How far below the frost line this is, in degrees. No season has no frost.
-  float frosty = mix(uFrostLine[south], uFrostLine[south + 1], band) - average;
-  float temperature = frosty > 0.0 ? uFrost : seasonal(average, mix(uPush[south], uPush[south + 1], band));
+  vec2 frostLine = mix(uFrostLine[south], uFrostLine[south + 1], band);
+  float frosty = frostLine.x + frostLine.y * max(h, sea) - average;
+  float temperature = frosty > 0.0 ? ${FROST_SLOPE} / (uFrostLog + max(h, sea) / ${SCALE_HEIGHT.toFixed(1)}) : seasonal(average, mix(uPush[south], uPush[south + 1], band));
   // Plants go by the warmest month. No need to work it out where none can grow.
   float summer = uPlants.x > 1e5 ? 0.0 : seasonal(average, mix(uWarmest[south], uWarmest[south + 1], band));
   vec3 color = surfaceColor(h);

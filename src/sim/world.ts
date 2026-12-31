@@ -17,7 +17,7 @@ import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './ma
 import type { Strike } from './crater.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
-import { BANDS, GROUND, ICY, frostAt, frostLines, frostPoint, pushAt, seasonPush, seasonal, yearFor, type Year } from './seasons.ts'
+import { BANDS, GROUND, ICY, frostAt, frostLines, frostPoint, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
 import { NO_SNOW, dryOut, type Body, type Snow } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
@@ -76,8 +76,10 @@ export interface World {
   warmest: Float64Array
   /** Temperature at which CO2 freezes. */
   frost: number
-  /** For each band: ground with a colder yearly average has CO2 frost on it in the season shown. */
+  /** For each band: ground at height zero with a colder yearly average has CO2 frost on it in the season shown. */
   frostLines: Float64Array
+  /** How much those change for each metre of height, because CO2 freezes sooner in the thicker air of deep basins. */
+  frostSlopes: Float64Array
   /** Weight of all that frost, in kilograms. */
   frostMass: number
   /** Climate when the changes were made, before any air was lost. */
@@ -155,15 +157,26 @@ function weather(planet: Planet, c: Controls, climate: Climate, pressure: number
   return dryOut(bodies, land, MARS_AREA_KM2 / SPOTS.length, { pressure, sunlight: c.sunlight, mean: climate.mean }, c.years)
 }
 
+const NO_FROST = { frostLines: new Float64Array(BANDS), frostSlopes: new Float64Array(BANDS) }
+
+/** Straight lines through the frost lines of low and high ground. */
+function frostByHeight(season: number, year: Year, pressure: number) {
+  const [low, high] = [-4000, 4000].map((height) => frostLines(season, withAir(year, pressureAt(pressure, height))))
+  return {
+    frostLines: low.map((t, band) => (t + high[band]) / 2),
+    frostSlopes: low.map((t, band) => (high[band] - t) / 8000),
+  }
+}
+
 /** Weight of the CO2 frost on the whole planet, in kilograms, from strips of latitude at their average height. */
-function frostMass(season: number, ground: Float32Array, climate: Climate, year: Year) {
+function frostMass(season: number, ground: Float32Array, climate: Climate, year: Year, pressure: number) {
   // The places are in order from north to south, and each stands for the same area.
   const STRIP = 200
   let kg = 0
   for (let i = 0; i < SPOTS.length; i += STRIP) {
     const { lat } = SPOTS[i + STRIP / 2]
     const height = ground.subarray(i, i + STRIP).reduce((a, b) => a + b) / STRIP
-    kg += frostAt(season, temperatureAt(climate, lat, height), lat, year)
+    kg += frostAt(season, temperatureAt(climate, lat, height), lat, withAir(year, pressureAt(pressure, height)))
   }
   return (kg * STRIP * MARS_AREA_KM2 * 1e6) / SPOTS.length
 }
@@ -272,8 +285,8 @@ export function simulate(planet: Planet, c: Controls): World {
     push,
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),
     frost,
-    frostLines: typeof season === 'string' ? new Float64Array(BANDS) : frostLines(season, year),
-    frostMass: typeof season === 'string' ? 0 : frostMass(season, ground, climate, year),
+    ...(typeof season === 'string' ? NO_FROST : frostByHeight(season, year, pressure)),
+    frostMass: typeof season === 'string' ? 0 : frostMass(season, ground, climate, year, pressure),
     before,
     snowCover: snowy.filter(Boolean).length / SPOTS.length,
     freezes: realistic,

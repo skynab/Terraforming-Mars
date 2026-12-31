@@ -76,7 +76,10 @@ const SUNNIEST = Float64Array.from({ length: BANDS }, (_, b) => {
 export type Season = number | 'average' | 'warmest'
 
 /** Temperature at which CO2 freezes out of the air, in kelvin. Pressure in millibar. */
-export const frostPoint = (pressure: number) => 3182.48 / (23.3494 - Math.log(Math.max(pressure, 1e-3)))
+export const frostPoint = (pressure: number) => FROST_SLOPE / frostLog(pressure)
+export const FROST_SLOPE = 3182.48
+/** Rises by one for each scale height that the ground is higher. */
+export const frostLog = (pressure: number) => 23.3494 - Math.log(Math.max(pressure, 1e-3))
 
 /**
  * Seasonal push on temperatures in each band, in K⁴: add it to the fourth power
@@ -162,6 +165,9 @@ export function yearOf(average: number, lat: number, year: Year): Float64Array {
     frost > 0 ? year.freezing : seasonal(average, pushAt(year.pushes[k], lat), year.planet))
 }
 
+/** The same year where the air has another pressure: thicker air freezes at a higher temperature. */
+export const withAir = (year: Year, pressure: number): Year => ({ ...year, freezing: frostPoint(pressure) })
+
 const nearestMoment = (season: number) => {
   const away = MOMENTS.map((m) => 1 - Math.cos(m - season))
   return away.indexOf(Math.min(...away))
@@ -173,7 +179,7 @@ export function frostLines(season: number, year: Year): Float64Array {
   return Float64Array.from({ length: BANDS }, (_, band) => {
     let lo = 50
     let hi = 350
-    for (let k = 0; k < 10; k++) {
+    for (let k = 0; k < 13; k++) {
       const mid = (lo + hi) / 2
       if (frostOf(mid, bandLat(band), year)[now] > 1) lo = mid
       else hi = mid

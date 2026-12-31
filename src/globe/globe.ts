@@ -25,7 +25,7 @@ import {
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { skyColor, temperatureAt } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
-import { BANDS, ICY } from '../sim/seasons.ts'
+import { BANDS, ICY, frostLog } from '../sim/seasons.ts'
 import type { MarsMap } from '../sim/map.ts'
 import { THIN_SNOW, type World } from '../sim/world.ts'
 import { MapControls, START, type Limits, type Pose } from './controls.ts'
@@ -199,9 +199,9 @@ export class Globe {
         uSnow: { value: new Float32Array(BANDS * 2) },
         uPush: { value: new Float32Array(BANDS) },
         uWarmest: { value: new Float32Array(BANDS) },
-        uFrost: { value: 0 },
+        uFrostLog: { value: 1 },
         uPlanet: { value: 0 },
-        uFrostLine: { value: new Float32Array(BANDS) },
+        uFrostLine: { value: new Float32Array(BANDS * 2) },
         uFreezes: { value: false },
         uPlants: { value: new Vector2(HUGE, HUGE) },
         uAurora: { value: new Vector4() },
@@ -440,9 +440,9 @@ export class Globe {
     u.uSnow.value.set([...line].flatMap((t) => [t - 1, t + 1]))
     u.uPush.value.set(world.push)
     u.uWarmest.value.set(world.warmest)
-    u.uFrost.value = world.frost
+    u.uFrostLog.value = frostLog(world.pressure)
     u.uPlanet.value = climate.mean
-    u.uFrostLine.value.set(world.frostLines)
+    u.uFrostLine.value.set([...world.frostLines].flatMap((t, band) => [t, world.frostSlopes[band]]))
     u.uFreezes.value = world.freezes
     u.uPlants.value.set(
       clamp(plants.minTemperature, -HUGE, HUGE),

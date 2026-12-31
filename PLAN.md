@@ -118,16 +118,18 @@ When only water from the ice is used, southern meltwater is followed downhill in
 
 ## Seasons
 
-Each latitude gets more or less sunlight than its yearly average as the year goes by, from Mars's tilt and its stretched orbit. The ground warms or cools until it gives off that much more or less heat, with some heat carried in by the air from warmer places. It cannot get colder than the point where CO2 freezes out of the air (about −125 °C today). Below that, frost builds up and is drawn around the winter pole. It reflects sunlight, and the ground stays cold in spring until it is gone.
+Each latitude gets more or less sunlight than its yearly average as the year goes by, from Mars's tilt and its stretched orbit. The ground warms or cools until it gives off that much more or less heat, with some heat carried in by the air from warmer places. It cannot get colder than the point where CO2 freezes out of the air (about −125 °C today). Below that, frost builds up and is drawn around the winter pole. It reflects sunlight, and the ground stays cold in spring until it is gone. In deep basins the air is thicker, so CO2 freezes at a higher temperature and the frost reaches farther toward the equator.
 
 | Check | Measured | Simulation |
 |---|---|---|
 | Viking 1 (22° N), daily averages through the year | 214 to 232 K ([NASA archive](https://atmos.nmsu.edu/PDS/data/vl_1002/data/vl_avet.dat), our 30° averages) | Within about 5 K all year |
 | Viking 2 (48° N), winter | 171 to 182 K (same archive) | 174 to 190 K: 1 to 8 K too warm |
-| Weight of the northern winter frost | [About 4,000 billion tonnes](https://ntrs.nasa.gov/api/citations/20140005989/downloads/20140005989.pdf), heaviest near the end of winter (Smith et al. 2009, from changes in gravity) | 3,600 billion tonnes, about a month early |
-| Weight of the southern winter frost | About 6,000 billion tonnes (same study) | 6,100 billion tonnes, at the right time |
+| Weight of the northern winter frost | [About 4,000 billion tonnes](https://ntrs.nasa.gov/api/citations/20140005989/downloads/20140005989.pdf), heaviest near the end of winter (Smith et al. 2009, from changes in gravity) | 4,700 billion tonnes, about a month early |
+| Weight of the southern winter frost | About 6,000 billion tonnes (same study) | 5,600 billion tonnes, at the right time |
 | Northern ice cap, summer | [Near 205 K](https://scilit.net/publications/e96128ea5a2c39775ae821e2a6833fa4) | 202 to 211 K |
-| Winter frost reaches | About [50°](https://www.usgs.gov/centers/astrogeo-sc/science/sp-recession) latitude, or [40°](https://gemelli.colorado.edu/~lmontabone/Giuranna_et_al_2008.pdf) in the south | About 54°, or 50° in the south: not far enough |
+| Southern frost at its largest | [48° S, or 46° S in Hellas](https://gemelli.colorado.edu/~lmontabone/Giuranna_et_al_2008.pdf) (TES, figure 6). A second instrument, PFS, put it near 40° S, and 30 to 38° S in deep basins. | 50° S, or 48° S in Hellas |
+| Southern frost at the end of winter | 58° S, or 59° S in Hellas (TES) | 58° S, or 57° S in Hellas |
+| Northern frost at its largest | About [50° N](https://ntrs.nasa.gov/api/citations/20140005989/downloads/20140005989.pdf) | 53° N |
 
 Two numbers were chosen to fit the frost weights and the Viking 2 winter, so those rows are not independent checks. The others are.
 
@@ -140,6 +142,7 @@ Two numbers were chosen to fit the frost weights and the Viking 2 winter, so tho
 The yearly average is never colder than each latitude's own sunlight would keep it. This warms the poles by about 30 °C compared with the published formula alone.
 
 - **The Viking sensors** touched the ground and were not built for this, so they can be several degrees off themselves.
+- **The two instruments disagree** by about 8° on the southern frost, mostly because of how each finds the edge. The simulation follows TES, which also fits the weight of the frost.
 - **Not checked:** other landers, and anything about thicker air. We assume thick air evens out seasons as much as it evens out the gap between equator and poles.
 - **Left out:** the daily cycle itself, dust storms, weather, and the drop in air pressure while CO2 is frozen.
 

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { DEG } from '../src/globe/geo.ts'
-import { climateFor, temperatureAt } from '../src/sim/climate.ts'
+import { climateFor, pressureAt, temperatureAt } from '../src/sim/climate.ts'
 import {
-  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostAt, frostPoint, pushAt, seasonPush, seasonal, yearFor, yearOf,
+  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostAt, frostPoint, pushAt, seasonPush, seasonal, withAir, yearFor, yearOf,
 } from '../src/sim/seasons.ts'
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
@@ -54,6 +54,22 @@ it('grows winter caps of about the measured weight, gone by summer', () => {
   expect(Math.abs(cap(-1, 150) - 6)).toBeLessThan(1.5)
   expect(cap(1, 100)).toBeLessThan(0.1)
   expect(cap(-1, 300)).toBeLessThan(0.1)
+})
+
+it('ends the southern frost where TES saw it, and farther north in Hellas', () => {
+  const year = yearFor(6.1, 0, today.mean, GROUND)
+  const edge = (season: number, height: number) => {
+    const there = withAir(year, pressureAt(6.1, height))
+    let lat = 20
+    while (frostAt(season * DEG, temperatureAt(today, -lat * DEG, height), -lat * DEG, there) < 1) lat += 0.25
+    return lat
+  }
+  // TES curves in figure 6 of Giuranna et al. 2008: season, 180° E, and 70° E in Hellas.
+  for (const [season, highland, hellas] of [[60, 53.5, 51.5], [90, 48.5, 46], [120, 51, 47.5]]) {
+    expect(Math.abs(edge(season, 1000) - highland)).toBeLessThan(3)
+    expect(Math.abs(edge(season, -6000) - hellas)).toBeLessThan(3)
+    expect(edge(season, 1000) - edge(season, -6000)).toBeGreaterThan(1)
+  }
 })
 
 it('gives the measured temperature of the northern cap in summer', () => {
