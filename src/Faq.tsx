@@ -50,6 +50,10 @@ const MARS: Entry[] = [
     'Could we really terraform Mars?',
     'Not with what we know of today. All the known CO2 on Mars would give about 20 mbar of air, and Earth has about 1,000. Try the scenario Use everything Mars has.',
   ],
+  [
+    'Could we move more CO2 to Mars?',
+    'In principle, but the amount is staggering. Air as thick as Earth’s would take about 4 million billion tonnes. All the CO2 in Earth’s air would add less than 1 mbar. Venus has more than enough, but nobody knows how to move it. Comets carry some, but it would take over 100,000 of them, each 10 km wide, if a tenth of each were CO2. To see what thicker air would do, raise Air pressure in Sandbox.',
+  ],
 ]
 
 const Questions = ({ entries }: { entries: Entry[] }) =>
