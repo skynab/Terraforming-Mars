@@ -34,7 +34,7 @@ const planet = new Planet(
 )
 const run = (change: Partial<Controls> = {}) =>
   simulate(planet, {
-    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
+    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
   })
 
 describe('magnetic poles', () => {
@@ -151,7 +151,7 @@ describe('modes', () => {
     expect(all.water.waterKm3).toBeCloseTo(all.water.meltwaterKm3, -2)
     expect(all.seaState).toBe('frozen')
     expect(all.plants.coverage).toBe(0)
-    expect(all.plants.missing).toEqual(['warmth', 'air pressure', 'liquid water'])
+    expect(all.plants.missing).toEqual(['a warm enough summer', 'air pressure', 'liquid water'])
   })
   it('sandbox controls do not affect each other', () => {
     const base = { mode: 'sandbox', sea: -1000, plants: 0.4 } as const

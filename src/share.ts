@@ -39,6 +39,7 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('air', s.pressure, DEFAULTS.pressure)
   add('co2', s.soilCO2, 0)
   add('years', s.years, 0)
+  if (s.season !== null) add('season', s.season)
   add('sun', round(s.sunlight, 2), '0')
   add('gas', s.gas, 0)
   add('plants', round(s.plants, 2), '0')
@@ -143,6 +144,7 @@ export function decode(text: string): Shared {
       pressure: number('air', DEFAULTS.pressure, 6.1, 3000),
       soilCO2: number('co2', 0, 0, SOIL_CO2),
       years: number('years', 0, 0, 4e9),
+      season: params.get('season') ? (Math.round(number('season', 0, 0, 345) / 15) * 15) : null,
       sunlight: number('sun', 0, 0, 1),
       gas: number('gas', 0, 0, MAX_GAS),
       plants: number('plants', 0, 0, 1),

@@ -5,6 +5,7 @@
  * whatever evaporates in a step falls again in the same step.
  */
 import { FREEZING } from './climate.ts'
+import { BANDS, bandLat, frostPoint, pushAt, seasonal, yearOfPushes, ICY } from './seasons.ts'
 
 const SECONDS_PER_YEAR = 3.15576e7
 /** Specific gas constant of water vapor, J/(kg K). */
@@ -22,9 +23,12 @@ const USABLE = 0.5
 const ICE_DENSITY = 917
 /** Snow stops piling up here, because thick ice flows away. About as thick as today's caps. */
 export const MAX_SNOW = 3000
-/** Width of the temperature classes, in kelvin. */
-const CLASS = 0.5
-const CLASSES = 1000
+/** Metres of water a year that melt for each degree above freezing: heat gained against the heat to melt ice. */
+const MELTING = 0.43
+/** The planet is sorted into bands of latitude and classes this many kelvin wide. */
+const CLASS = 1
+const HOTTEST = 450
+const CLASSES = BANDS * HOTTEST
 
 /** Vapor pressure over ice, or over water above freezing, in pascals (Murphy & Koop 2005; Clausius-Clapeyron). */
 export const vaporPressure = (t: number) =>
@@ -44,10 +48,33 @@ const mostEvaporation = (sunlight: number) => ((USABLE * SUNLIGHT * (1 + sunligh
 export const evaporation = (t: number, sunlight = 0) =>
   Math.min(carried(dampness(t)), mostEvaporation(sunlight))
 
+/** A place with its yearly average temperature, in kelvin. */
+export interface Spot {
+  lat: number
+  temperature: number
+}
+
+/**
+ * What a year does to ice or water at a place: the average dampness at its
+ * surface in kg/m³, and the metres of water that would melt. Ice never gets
+ * warmer than freezing. Open water holds its heat, so it stays at its average.
+ */
+export function yearAt({ lat, temperature }: Spot, pushes: Float64Array[], frost: number) {
+  if (temperature > FREEZING) return { damp: dampness(temperature), melt: Infinity }
+  let damp = 0
+  let melt = 0
+  for (const push of pushes) {
+    const t = seasonal(temperature, pushAt(push, lat), frost)
+    damp += dampness(Math.min(t, FREEZING - 1e-6)) / pushes.length
+    melt += (Math.max(0, t - FREEZING) * MELTING) / pushes.length
+  }
+  return { damp, melt }
+}
+
 /** A lake or sea that can lose water from the top. */
 export interface Body {
-  /** Temperatures of its surface, and the share of its area at each. */
-  surface: { temperature: number; share: number }[]
+  /** Places on its surface, and the share of its area that each stands for. */
+  surface: (Spot & { share: number })[]
   areaKm2(): number
   /** Takes off this many metres of water, and returns how much that was in km³. */
   lower(metres: number): number
@@ -55,15 +82,20 @@ export interface Body {
 
 export interface Snow {
   km3: number
-  /** Thickness in metres, as ice, on ground of a given temperature. */
-  at(temperature: number): number
-  /** Coldest ground without snow this deep, or 0 if there is none. */
-  edge(metres: number): number
+  /** Thickness in metres, as ice, on ground with this yearly average. */
+  at(lat: number, temperature: number): number
+  /**
+   * The snow line in each band, as a yearly average: colder ground has snow this
+   * deep. It is safe to draw a line between bands. 0 where there is no snow nearby.
+   */
+  edges(metres: number): Float64Array
 }
 
-export const NO_SNOW: Snow = { km3: 0, at: () => 0, edge: () => 0 }
+export const NO_SNOW: Snow = { km3: 0, at: () => 0, edges: () => new Float64Array(BANDS) }
 
-const classOf = (t: number) => Math.min(CLASSES - 1, Math.max(0, Math.floor(t / CLASS)))
+const classOf = ({ lat, temperature }: Spot) =>
+  Math.round((lat / Math.PI + 0.5) * (BANDS - 1)) * HOTTEST +
+  Math.min(HOTTEST - 1, Math.max(0, Math.floor(temperature / CLASS)))
 
 /** Moments at which the water is worked out again: always the same, so moving the time slider is smooth. */
 export function* steps(years: number): Generator<number> {
@@ -76,31 +108,47 @@ export function* steps(years: number): Generator<number> {
 }
 
 /**
- * Moves water from the bodies to the coldest ground for some years.
- * `ground` lists equal areas of the planet by their temperature.
+ * Moves water from the bodies to the coldest ground for some years. Snow that
+ * melts in summer runs back to the water it came from, so only snow that lasts
+ * takes water away. `ground` lists places that each stand for an equal area.
  */
-export function dryOut(bodies: Body[], ground: number[], areaKm2: number, sunlight: number, years: number): Snow {
+export function dryOut(
+  bodies: Body[],
+  ground: Spot[],
+  areaKm2: number,
+  { pressure, sunlight }: { pressure: number; sunlight: number },
+  years: number,
+): Snow {
   const land = new Float64Array(CLASSES)
-  for (const t of ground) land[classOf(t)] += areaKm2
+  for (const spot of ground) land[classOf(spot)] += areaKm2
   const depth = new Float64Array(CLASSES) // metres of water, not yet as ice
   const wet = new Float64Array(CLASSES)
-  const damp = Float64Array.from({ length: CLASSES }, (_, k) => dampness((k + 0.5) * CLASS))
-  const middle = (k: number) => (k + 0.5) * CLASS
+  const damp = new Float64Array(CLASSES)
+  const melt = new Float64Array(CLASSES)
   const max = (MAX_SNOW * ICE_DENSITY) / 1000
   const used: number[] = []
   let waters = bodies.map((body) => {
     const shares = new Map<number, number>()
-    for (const { temperature, share } of body.surface) {
-      const k = classOf(temperature)
-      shares.set(k, (shares.get(k) ?? 0) + share)
+    for (const spot of body.surface) {
+      const k = classOf(spot)
+      shares.set(k, (shares.get(k) ?? 0) + spot.share)
       wet[k] = 1
     }
     return { body, area: 0, shares: [...shares] }
   })
   for (let k = 0; k < CLASSES; k++) if (land[k] > 0 || wet[k] > 0) used.push(k)
-  const catches = (k: number) => land[k] > 0 && middle(k) < FREEZING && depth[k] < max
+  const pushes = yearOfPushes(pressure, sunlight, ICY)
+  const frost = frostPoint(pressure)
+  for (const k of used) {
+    const spot = { lat: bandLat(Math.floor(k / HOTTEST)), temperature: ((k % HOTTEST) + 0.5) * CLASS }
+    ;({ damp: damp[k], melt: melt[k] } = yearAt(spot, pushes, frost))
+  }
+  used.sort((a, b) => damp[a] - damp[b])
+  const catches = (k: number) => land[k] > 0 && melt[k] < Infinity && depth[k] < max
   const most = mostEvaporation(sunlight)
   const rate = (k: number, vapor: number) => Math.min(carried(damp[k] - vapor), most)
+  /** Snow that falls in a year and is still there at the end of it, in metres of water. */
+  const lasts = (k: number, vapor: number) => (catches(k) ? Math.max(0, -rate(k, vapor) - melt[k]) : 0)
 
   let snow = 0
   for (const dt of steps(years)) {
@@ -130,15 +178,25 @@ export function dryOut(bodies: Body[], ground: number[], areaKm2: number, sunlig
     }
     const vapor = (lo + hi) / 2
 
+    let falling = 0
+    let lasting = 0
+    for (const k of active) {
+      if (catches(k)) falling += Math.max(0, -rate(k, vapor)) * land[k]
+      lasting += lasts(k, vapor) * land[k]
+    }
+    // Where nothing lasts, everything that evaporates runs back.
+    if (lasting === 0) break
+    const kept = lasting / falling
+
     let km3 = 0
     for (const { body, shares } of waters) {
       let metres = 0
       for (const [k, share] of shares) if (depth[k] === 0) metres += Math.max(0, rate(k, vapor)) * share
-      if (metres > 0) km3 += body.lower(metres * dt)
+      if (metres > 0) km3 += body.lower(metres * kept * dt)
     }
     for (const k of used) {
       if (depth[k] === 0) continue
-      const lost = Math.min(depth[k], Math.max(0, rate(k, vapor)) * dt)
+      const lost = Math.min(depth[k], Math.max(0, rate(k, vapor) + melt[k]) * dt)
       depth[k] -= lost
       km3 += (lost / 1000) * land[k]
     }
@@ -146,7 +204,7 @@ export function dryOut(bodies: Body[], ground: number[], areaKm2: number, sunlig
     // Share it out over the cold ground, and again if some of that is full.
     while (km3 > 1e-9) {
       let total = 0
-      for (const k of used) if (catches(k)) total += Math.max(0, -rate(k, vapor)) * land[k]
+      for (const k of used) total += lasts(k, vapor) * land[k]
       if (total === 0) {
         // The cold ground is full, so ice flows out onto the next coldest.
         const k = used.find(catches) ?? used.find((k) => land[k] > 0)!
@@ -158,8 +216,8 @@ export function dryOut(bodies: Body[], ground: number[], areaKm2: number, sunlig
       const each = (km3 * 1000) / total
       km3 = 0
       for (const k of used) {
-        if (!catches(k)) continue
-        const next = depth[k] + Math.max(0, -rate(k, vapor)) * each
+        if (lasts(k, vapor) === 0) continue
+        const next = depth[k] + lasts(k, vapor) * each
         depth[k] = Math.min(next, max)
         km3 += ((next - depth[k]) / 1000) * land[k]
       }
@@ -169,18 +227,20 @@ export function dryOut(bodies: Body[], ground: number[], areaKm2: number, sunlig
 
   // Classes with no ground of their own take the thickness of the next warmer one.
   const thick = new Float64Array(CLASSES)
-  for (let k = CLASSES - 2; k >= 0; k--) thick[k] = land[k] > 0 ? (depth[k] * 1000) / ICE_DENSITY : thick[k + 1]
+  for (let k = CLASSES - 1; k >= 0; k--) {
+    thick[k] = land[k] > 0 ? (depth[k] * 1000) / ICE_DENSITY : (k + 1) % HOTTEST === 0 ? 0 : thick[k + 1]
+  }
   return {
     km3: snow,
-    at: (t) => {
-      const x = Math.min(CLASSES - 2, Math.max(0, t / CLASS - 0.5))
-      const k = Math.floor(x)
-      return thick[k] + (thick[k + 1] - thick[k]) * (x - k)
-    },
-    edge: (metres) => {
-      let k = CLASSES - 1
-      while (k >= 0 && thick[k] < metres) k--
-      return (k + 1) * CLASS
+    at: (lat, temperature) => thick[classOf({ lat, temperature })],
+    edges: (metres) => {
+      const lines = Float64Array.from({ length: BANDS }, (_, band) => {
+        let k = HOTTEST - 1
+        while (k >= 0 && thick[band * HOTTEST + k] < metres) k--
+        return (k + 1) * CLASS
+      })
+      // A bare band next to a snowy one carries the line on, so it can be drawn between them.
+      return lines.map((line, band) => line || Math.max(lines[band - 1] ?? 0, lines[band + 1] ?? 0))
     },
   }
 }

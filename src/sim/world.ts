@@ -17,6 +17,7 @@ import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './ma
 import type { Strike } from './crater.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
+import { frostPoint, pushAt, seasonPush, seasonal } from './seasons.ts'
 import { NO_SNOW, dryOut, type Body, type Snow } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
@@ -27,8 +28,8 @@ export const SOIL_CO2 = 14
 export const PLANT_PRESSURE = 100
 /** Thinnest snow that counts as cover, in metres of ice. */
 export const THIN_SNOW = 0.1
-/** Coldest yearly average for plants: roughly Arctic tundra. */
-export const PLANT_TEMPERATURE = FREEZING - 10
+/** The warmest month must reach this for plants, as at the cold edge of Earth's tundra. */
+export const PLANT_TEMPERATURE = FREEZING
 
 const SECONDS_PER_YEAR = 3.15576e7
 
@@ -36,6 +37,8 @@ export interface Controls extends Warming {
   /** Realistic links the controls and limits them to what Mars has. */
   mode: 'sandbox' | 'realistic'
   field: MagneticField
+  /** Time of year to show, as degrees around the Sun from the start of northern spring. Null shows the yearly average. */
+  season: number | null
   /** Sandbox: air pressure in millibar. */
   pressure: number
   /** Realistic: CO2 driven out of soil and rock, in millibar. */
@@ -66,8 +69,13 @@ export interface World {
   seaState: WaterState | null
   /** Share of the lake area that is liquid, 0 to 1. */
   liquidLakes: number
-  /** Water that evaporated and fell again as snow. Its depth goes by the temperature in `before`. */
+  /** Water that evaporated and fell again as snow. Its depth goes by the yearly average in `before`. */
   snow: Snow
+  /** Seasonal push on temperature in each band of latitude: for the time shown, and for the warmest month. */
+  push: Float64Array
+  warmest: Float64Array
+  /** Temperature at which CO2 freezes. */
+  frost: number
   /** Climate when the changes were made, before any air was lost. */
   before: Climate
   /** Share of the planet with at least THIN_SNOW, 0 to 1. */
@@ -75,7 +83,7 @@ export interface World {
   /** Whether cold water is drawn as ice. */
   freezes: boolean
   plants: {
-    /** Plants grow where it is warmer than this and lower than maxHeight. */
+    /** Plants grow where the warmest month (Sandbox: the average) is warmer than this, below maxHeight. */
     minTemperature: number
     maxHeight: number
     /** Share of the whole planet. */
@@ -122,11 +130,11 @@ function lakesAt(planet: Planet) {
 }
 
 /** Lets the water evaporate and snow out for some years, and lowers the sea and lakes to match. */
-function weather(planet: Planet, c: Controls, climate: Climate, { seaLevel, sea, lakes }: Water): Snow {
+function weather(planet: Planet, c: Controls, climate: Climate, pressure: number, { seaLevel, sea, lakes }: Water): Snow {
   const { ground, reach } = spotsOf(planet, c.melt)
   const warmth = (lat: number, height: number) => temperatureAt(climate, lat, height)
   const bodies: Body[] = lakes.map((lake) => ({
-    surface: [{ temperature: warmth(lake.lat, lake.level), share: 1 }],
+    surface: [{ lat: lake.lat, temperature: warmth(lake.lat, lake.level), share: 1 }],
     areaKm2: () => lake.areaKm2(),
     lower: (metres) => lake.lower(metres),
   }))
@@ -134,13 +142,13 @@ function weather(planet: Planet, c: Controls, climate: Climate, { seaLevel, sea,
     const under = SPOTS.filter((_, i) => ground[i] < seaLevel && reach[i] < seaLevel)
     const spots = under.length ? under : [NORTH_BASIN]
     bodies.push({
-      surface: spots.map(({ lat }) => ({ temperature: warmth(lat, seaLevel), share: 1 / spots.length })),
+      surface: spots.map(({ lat }) => ({ lat, temperature: warmth(lat, seaLevel), share: 1 / spots.length })),
       areaKm2: () => sea.areaKm2(),
       lower: (metres) => sea.lower(metres),
     })
   }
-  const land = SPOTS.map(({ lat }, i) => warmth(lat, ground[i]))
-  return dryOut(bodies, land, MARS_AREA_KM2 / SPOTS.length, c.sunlight, c.years)
+  const land = SPOTS.map(({ lat }, i) => ({ lat, temperature: warmth(lat, ground[i]) }))
+  return dryOut(bodies, land, MARS_AREA_KM2 / SPOTS.length, { pressure, sunlight: c.sunlight }, c.years)
 }
 
 /** Pressure left after losing air at a steady rate for some years. */
@@ -150,6 +158,10 @@ export const pressureAfter = (start: number, lossRate: number, years: number) =>
 /** Years until all of an atmosphere is gone at a steady rate. */
 export const yearsToLose = (pressure: number, lossRate: number) =>
   airMass(pressure) / lossRate / SECONDS_PER_YEAR
+
+/** Temperature at zero height in the season shown. */
+export const seasonTemperature = (w: World, lat: number) =>
+  seasonal(temperatureAt(w.climate, lat, 0), pushAt(w.push, lat), w.frost)
 
 /** Runs every module in order: field, air, temperature, ice, water, plants. */
 export function simulate(planet: Planet, c: Controls): World {
@@ -170,17 +182,26 @@ export function simulate(planet: Planet, c: Controls): World {
   const water = planet.apply({
     melt: c.melt,
     sea: realistic ? 'meltwater' : c.sea,
-    dry: realistic && c.years > 0 ? (water) => (snow = weather(planet, c, before, water)) : undefined,
+    dry: realistic && c.years > 0 ? (water) => (snow = weather(planet, c, before, firstPressure, water)) : undefined,
   })
   const { ground, ice, reach } = spotsOf(planet, c.melt)
   const lake = lakesAt(planet)
-  const snowy = SPOTS.map(({ lat }, i) => snow.at(temperatureAt(before, lat, ground[i])) >= THIN_SNOW)
+  const snowy = SPOTS.map(({ lat }, i) => snow.at(lat, temperatureAt(before, lat, ground[i])) >= THIN_SNOW)
 
+  const push = seasonPush(c.season === null ? 'average' : (c.season * Math.PI) / 180, pressure, c.sunlight)
+  const warmest = seasonPush('warmest', pressure, c.sunlight)
+  const frost = frostPoint(pressure)
   const states = { frozen: 0, liquid: 0, boiling: 0 }
   const land: number[] = []
   const lakeStates = { ...states }
-  const stateAt = (lat: number, level: number) =>
-    waterState(temperatureAt(climate, lat, level), pressureAt(pressure, level))
+  const inSeason = (push: Float64Array, lat: number, height: number) =>
+    seasonal(temperatureAt(climate, lat, height), pushAt(push, lat), frost)
+  let everLiquid = false
+  const stateAt = (lat: number, level: number) => {
+    const air = pressureAt(pressure, level)
+    everLiquid ||= waterState(inSeason(warmest, lat, level), air) === 'liquid'
+    return waterState(inSeason(push, lat, level), air)
+  }
   SPOTS.forEach(({ lat }, i) => {
     if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) states[stateAt(lat, water.seaLevel)]++
     else if (planet.lakesOn && ground[i] < lake[i]) lakeStates[stateAt(lat, lake[i])]++
@@ -198,15 +219,16 @@ export function simulate(planet: Planet, c: Controls): World {
       ? null
       : (Object.keys(states) as WaterState[]).reduce((a, b) => (states[b] > states[a] ? b : a))
 
-  const warmth = (i: number) => temperatureAt(climate, SPOTS[i].lat, ground[i])
+  const warmth = (i: number) =>
+    realistic ? inSeason(warmest, SPOTS[i].lat, ground[i]) : temperatureAt(climate, SPOTS[i].lat, ground[i])
   let minTemperature = PLANT_TEMPERATURE
   let maxHeight = Infinity
   const missing: string[] = []
   if (realistic) {
     maxHeight = pressure > 0 ? SCALE_HEIGHT * Math.log(pressure / PLANT_PRESSURE) : -Infinity
-    if (!land.some((i) => warmth(i) > PLANT_TEMPERATURE)) missing.push('warmth')
+    if (!land.some((i) => warmth(i) > PLANT_TEMPERATURE)) missing.push('a warm enough summer')
     if (!land.some((i) => ground[i] < maxHeight)) missing.push('air pressure')
-    if (states.liquid + lakeStates.liquid === 0) missing.push('liquid water')
+    if (!everLiquid) missing.push('liquid water')
     if (missing.length) minTemperature = Infinity
   } else {
     // Fill the warmest, lowest land first until the chosen share is covered.
@@ -226,6 +248,9 @@ export function simulate(planet: Planet, c: Controls): World {
     seaState,
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     snow,
+    push,
+    warmest: realistic ? warmest : seasonPush('average', pressure, 0),
+    frost,
     before,
     snowCover: snowy.filter(Boolean).length / SPOTS.length,
     freezes: realistic,

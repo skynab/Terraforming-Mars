@@ -25,6 +25,7 @@ import {
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { LAPSE, skyColor, temperatureAt } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
+import { BANDS } from '../sim/seasons.ts'
 import type { Planet } from '../sim/planet.ts'
 import { THIN_SNOW, type World } from '../sim/world.ts'
 import { MapControls, START, type Limits, type Pose } from './controls.ts'
@@ -192,7 +193,11 @@ export class Globe {
         uColorMode: { value: 0 },
         uClimate: { value: new Vector3() },
         uBefore: { value: new Vector3() },
-        uSnow: { value: new Vector2() },
+        uSnowOn: { value: false },
+        uSnow: { value: new Float32Array(BANDS * 2) },
+        uPush: { value: new Float32Array(BANDS) },
+        uWarmest: { value: new Float32Array(BANDS) },
+        uFrost: { value: 0 },
         uFreezes: { value: false },
         uPlants: { value: new Vector2(HUGE, HUGE) },
         uAurora: { value: new Vector4() },
@@ -414,9 +419,13 @@ export class Globe {
     u.uClimate.value.set(climate.equator, climate.pole, LAPSE)
     this.world = world
     u.uBefore.value.set(world.before.equator, world.before.pole, LAPSE)
-    // Snow fades out over at least 2 degrees, so its edge is not a hard line.
-    const clear = world.snow.edge(THIN_SNOW)
-    u.uSnow.value.set(Math.min(world.snow.edge(1), clear - 2), clear)
+    // The snow line is softened by a degree to each side.
+    const line = world.snow.edges(THIN_SNOW)
+    u.uSnowOn.value = world.snow.km3 > 0
+    u.uSnow.value.set([...line].flatMap((t) => [t - 1, t + 1]))
+    u.uPush.value.set(world.push)
+    u.uWarmest.value.set(world.warmest)
+    u.uFrost.value = world.frost
     u.uFreezes.value = world.freezes
     u.uPlants.value.set(
       clamp(plants.minTemperature, -HUGE, HUGE),
@@ -894,7 +903,7 @@ export class Globe {
     const { world } = this
     this.onReading(
       hit && {
-        snow: world?.snow.at(temperatureAt(world.before, hit.lat, map.sample(hit.lon, hit.lat))) ?? 0,
+        snow: world?.snow.at(hit.lat, temperatureAt(world.before, hit.lat, map.sample(hit.lon, hit.lat))) ?? 0,
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
         elevation: this.groundAt(hit.lon, hit.lat),

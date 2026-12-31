@@ -1,3 +1,5 @@
+import { BANDS } from '../sim/seasons.ts'
+
 const common = /* glsl */ `
 precision highp float;
 precision highp int;
@@ -226,11 +228,16 @@ const ramp = (name: string, stops: [number, number, number, number][]) => {
 
 export const terrainFragment = /* glsl */ `
 ${common}
+#define BANDS ${BANDS}
 uniform vec3 uSun;
 uniform int uColorMode;    // 0 natural, 1 elevation, 2 temperature
 uniform vec3 uClimate;     // equator and pole temperature, cooling per metre
 uniform vec3 uBefore;      // the same, before any air was lost
-uniform vec2 uSnow;        // ground colder than x is under snow, warmer than y is clear
+uniform bool uSnowOn;
+uniform vec2 uSnow[BANDS]; // by latitude: ground colder than x is under snow, warmer than y is clear
+uniform float uPush[BANDS];    // season shown, as in seasons.ts
+uniform float uWarmest[BANDS]; // warmest month, for plants
+uniform float uFrost;      // temperature at which CO2 freezes, or 0 to hide it
 uniform bool uFreezes;
 uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
@@ -251,6 +258,13 @@ ${ramp('temperatureColor', TEMPERATURE_STOPS)}
 // Copy of temperatureAt() in climate.ts.
 float temperatureAt(vec3 climate, float lat, float height) {
   return climate.x - (climate.x - climate.y) * pow(abs(sin(lat)), 1.5) - climate.z * height;
+}
+
+// Copies of pushAt() and seasonal() in seasons.ts.
+float seasonal(float average, float push) {
+  if (push == 0.0) return average;
+  float square = average * average;
+  return max(uFrost, sqrt(sqrt(max(0.0, square * square + push))));
 }
 
 float hash(vec3 p) {
@@ -313,15 +327,21 @@ void main() {
 
   // Direction from the planet's centre, with longitude 0 facing +z.
   vec3 out3 = vec3(cos(ll.y) * sin(ll.x), sin(ll.y), cos(ll.y) * cos(ll.x));
-  float temperature = temperatureAt(uClimate, ll.y, max(h, sea));
+  float band = clamp(ll.y / PI + 0.5, 0.0, 1.0) * float(BANDS - 1);
+  int south = min(int(band), BANDS - 2);
+  band -= float(south);
+  float average = temperatureAt(uClimate, ll.y, max(h, sea));
+  float temperature = seasonal(average, mix(uPush[south], uPush[south + 1], band));
+  // Plants go by the warmest month. No need to work it out where none can grow.
+  float summer = uPlants.x > 1e5 ? 0.0 : seasonal(average, mix(uWarmest[south], uWarmest[south + 1], band));
   vec3 color = surfaceColor(h);
   if (uColorMode == 1) color = elevationColor(h);
   if (uColorMode == 2) color = temperatureColor(temperature - 273.15);
   // Skipped where no patch could be warm or low enough, because noise is slow.
-  if (uColorMode == 0 && temperature + 5.5 > uPlants.x && h - 500.0 < uPlants.y) {
+  if (uColorMode == 0 && summer + 5.5 > uPlants.x && h - 500.0 < uPlants.y) {
     // Ragged edges and patchy greens, so plants do not look painted on.
     float patches = noise(out3 * 60.0) * 0.6 + noise(out3 * 240.0) * 0.4;
-    float grows = smoothstep(-1.5, 1.5, temperature + (patches - 0.5) * 8.0 - uPlants.x)
+    float grows = smoothstep(-1.5, 1.5, summer + (patches - 0.5) * 8.0 - uPlants.x)
       * (1.0 - smoothstep(-200.0, 200.0, h + (patches - 0.5) * 600.0 - uPlants.y));
     vec3 green = mix(vec3(0.20, 0.33, 0.13), vec3(0.38, 0.46, 0.20), patches);
     color = mix(color, green, grows * 0.9);
@@ -342,8 +362,12 @@ void main() {
     color = mix(color, water, wet);
   }
 
-  if (uSnow.y > 0.0 && uColorMode != 2) {
-    float snow = 1.0 - smoothstep(uSnow.x, uSnow.y, temperatureAt(uBefore, ll.y, max(h, sea)));
+  bool chilly = uPush[0] != 0.0 && temperature < uFrost + 2.0;
+  if ((uSnowOn || chilly) && uColorMode != 2) {
+    vec2 edge = mix(uSnow[south], uSnow[south + 1], band);
+    float snow = !uSnowOn ? 0.0 : 1.0 - smoothstep(edge.x, edge.y, temperatureAt(uBefore, ll.y, max(h, sea)));
+    // Dry-ice frost is thinner, so some of the ground shows through.
+    if (chilly) snow = max(snow, 0.75 * (1.0 - smoothstep(uFrost, uFrost + 2.0, temperature)));
     vec3 light = SNOW * (0.22 + max(dot(normalize(mix(n, up, wet)), uSun), 0.0));
     color = mix(color, light, snow * (uColorMode == 0 ? 0.95 : 0.4));
   }

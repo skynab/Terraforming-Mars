@@ -22,8 +22,18 @@ export const PRESETS: Preset[] = [
   },
   {
     name: 'Lakes that do not last',
-    note: 'All the ice melted, with the most warming on offer, 300 years on. Lakes are drying out and falling as snow on the coldest ground. Try the time slider.',
-    settings: { mode: 'realistic', melt: 1, soilCO2: 14, sunlight: 1, gas: 1, years: 300 },
+    note: 'All the ice melted, with strong warming, 300 years on. Lakes are drying out and falling as snow on the coldest ground. Try the time slider.',
+    settings: { mode: 'realistic', melt: 1, soilCO2: 14, sunlight: 0.7, gas: 1, years: 300 },
+  },
+  {
+    name: 'Lakes kept alive by summer',
+    note: 'The most warming on offer, a million years on. Most snow now melts each summer and runs back into the lakes, so they last.',
+    settings: { mode: 'realistic', melt: 1, soilCO2: 14, sunlight: 1, gas: 1, years: 1e6 },
+  },
+  {
+    name: 'Northern winter',
+    note: 'Mars today in northern winter. Frost of frozen CO2 covers the north. Move the season slider to watch it change poles.',
+    settings: { season: 270 },
   },
   {
     name: 'Ancient ocean',

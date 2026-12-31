@@ -63,3 +63,10 @@ export function tonnes(kg: number): string {
 /** A rough place, such as 33° S, 62° E. */
 export const place = (lat: number, lon: number) =>
   `${Math.abs(lat).toFixed(0)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(0)}° ${lon >= 0 ? 'E' : 'W'}`
+
+/** Time of year from the Sun's position in degrees. */
+export function season(degrees: number | null): string {
+  if (degrees === null) return 'Yearly average'
+  const part = ['Early', 'Mid', 'Late'][Math.floor((degrees % 90) / 30)]
+  return `${part} northern ${['spring', 'summer', 'fall', 'winter'][Math.floor(degrees / 90) % 4]}`
+}

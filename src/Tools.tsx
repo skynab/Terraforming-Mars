@@ -5,7 +5,7 @@ import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor } from './sim/climat
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import type { LakeInfo } from './sim/planet.ts'
-import { SOIL_CO2, yearsToLose, type Controls, type World } from './sim/world.ts'
+import { SOIL_CO2, seasonTemperature, yearsToLose, type Controls, type World } from './sim/world.ts'
 
 /** Lowest sea slider position, just below where the sea starts to fill. */
 export const DRY_LEVEL = -6300
@@ -19,6 +19,7 @@ export const DEFAULTS: Settings = {
   pressure: 6.1,
   soilCO2: 0,
   years: 0,
+  season: null,
   sunlight: 0,
   gas: 0,
   melt: 0,
@@ -145,6 +146,17 @@ export function Tools(props: {
 
   return (
     <div className="tools">
+      <fieldset className="tool" disabled={disabled}>
+        <Slider
+          label="Season"
+          shown={format.season(s.season)}
+          min={0}
+          max={24}
+          value={s.season === null ? 0 : Math.round(s.season / 15) + 1}
+          onChange={(v) => onChange({ season: v === 0 ? null : (v - 1) * 15 })}
+        />
+        {s.season !== null && <p className="note">Pale frost near the winter pole is frozen CO2 from the air.</p>}
+      </fieldset>
       {realistic && (
         <fieldset className="tool" disabled={disabled}>
           <Slider
@@ -336,8 +348,16 @@ export function Tools(props: {
             rows={[
               ['Pressure (Earth: 1,013)', format.millibar(w.pressure)],
               ['Average temperature', format.celsius(w.climate.mean)],
-              ['Equator', format.celsius(w.climate.equator)],
-              ['Poles', format.celsius(w.climate.pole)],
+              ...(s.season === null
+                ? [
+                    ['Equator', format.celsius(w.climate.equator)],
+                    ['Poles', format.celsius(w.climate.pole)],
+                  ]
+                : [
+                    ['Equator now', format.celsius(seasonTemperature(w, 0))],
+                    ['North pole now', format.celsius(seasonTemperature(w, Math.PI / 2))],
+                    ['South pole now', format.celsius(seasonTemperature(w, -Math.PI / 2))],
+                  ]) as [string, string][],
               [
                 'Time to lose this air',
                 w.pressure > 0 ? format.years(yearsToLose(w.pressure, w.lossRate)) : 'Gone',
@@ -357,7 +377,7 @@ export function Tools(props: {
         <p className="note">
           {realistic
             ? 'Known CO2 on Mars adds up to about 20 mbar. Melting the polar ice releases 6 of them.'
-            : 'Yearly averages for CO2 air, from a simplified model.'}
+            : 'For CO2 air, from a simplified model. Temperatures are at zero height.'}
         </p>
       </Tool>
 
@@ -414,7 +434,7 @@ export function Tools(props: {
             ? 'Plants fill the warmest, lowest land first, even where they could not really live.'
             : w && w.plants.missing.length > 0
               ? `Nothing can grow yet. Missing: ${w.plants.missing.join(', ')}.`
-              : 'Plants grow wherever it is warm enough and the air is thick enough.'}
+              : 'Plants grow where the warmest month is above freezing and the air is thick enough.'}
         </p>
       </Tool>
 

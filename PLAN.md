@@ -69,7 +69,7 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 | Orbital mirrors | Extra sunlight S raises the average to 213.5 K × S^0.25 + 20 × (1 + S) × √(pressure in bar), spread over the whole planet | Same paper, equation 1. Mirror weight uses its 4 tonnes per km². The area assumes perfect mirrors facing the Sun, so it is a minimum. |
 | Greenhouse gas | C3F8: 0.56 K at 0.001 Pa, 33.5 K at 1 Pa | [Marinova et al. 2005](https://zenodo.org/record/895737), for today's thin air. The curve between the two points, and using it in thicker air, are our estimates. |
 | CO2 available | About 20 mbar: 6 at the south pole, 14 in soil and rock | Total from [published estimates](https://arxiv.org/abs/2603.00402). The split is approximate. |
-| Plants | At least 100 mbar and a yearly average above −10 °C, with liquid water somewhere | Pressure from a [NASA review](https://ntrs.nasa.gov/citations/20050182975). Temperature is our estimate. |
+| Plants | At least 100 mbar and a warmest month above 0 °C, with liquid water at some time of year | Pressure from a [NASA review](https://ntrs.nasa.gov/citations/20050182975). Temperature is the usual cold limit of tundra on Earth. |
 
 ## Meteor strikes
 
@@ -116,28 +116,47 @@ When only water from the ice is used, southern meltwater is followed downhill in
 - **Least certain part:** the ground under the southern ice is our estimate, and it decides which way the water runs.
 - **Chosen sea level:** in Sandbox, setting the sea level by hand shows only the sea, without lakes.
 
+## Seasons
+
+Each latitude gets more or less sunlight than its yearly average as the year goes by, from Mars's tilt and its stretched orbit. The ground warms or cools until it gives off that much more or less heat. It cannot get colder than the point where CO2 freezes out of the air (about −125 °C today), and that frost is drawn around the winter pole.
+
+| Check | Measured | Simulation |
+|---|---|---|
+| Viking 1 (22° N), daily averages through the year | 214 to 232 K ([NASA archive](https://atmos.nmsu.edu/PDS/data/vl_1002/data/vl_avet.dat), our 30° averages) | Within about 5 K all year |
+| Northern ice cap, summer | [Near 205 K](https://scilit.net/publications/e96128ea5a2c39775ae821e2a6833fa4) | 192 to 205 K |
+| Viking 2 (48° N), winter | 173 to 181 K (same archive) | 151 to 176 K: up to 22 K too cold |
+| Winter frost reaches | About [50°](https://www.usgs.gov/centers/astrogeo-sc/science/sp-recession) latitude, or [40°](https://gemelli.colorado.edu/~lmontabone/Giuranna_et_al_2008.pdf) in the south | About 40°, or 35° in the south: too far |
+
+- **The Viking sensors** touched the ground and were not built for this, so they can be several degrees off themselves.
+- **Not checked:** other landers, and anything about thicker air. We assume thick air evens out seasons as much as it evens out the gap between equator and poles.
+- **Left out:** day and night, dust storms, weather, and heat released by freezing CO2.
+
 ## Evaporation and snow
 
-In Realistic mode, *Time passed* also moves water. Water leaves any surface that is damper than the air above it, and falls as snow wherever the ground is colder than the air's dew point. No water is lost on the way. Early on, snow covers a wide area, and later it gathers on the coldest ground.
+In Realistic mode, *Time passed* also moves water. Water leaves any surface that is damper than the air above it, and falls as snow wherever the ground is colder than the air's dew point. No water is lost on the way. Early on, snow covers a wide area, and later it gathers on the coldest ground. Rates are averaged over the seasons. Snow that melts in summer runs back to the lakes and sea, so only snow that lasts all year takes water away.
 
 | Part | Used in the simulation | Basis |
 |---|---|---|
 | Vapor pressure | Standard formula over ice, and over water above freezing | Murphy & Koop 2005 |
 | Rate | Difference in dampness × 4 m/s wind × 0.003 | Winds of [a few meters per second](https://ntrs.nasa.gov/citations/19760058641) at the Viking landers. The 0.003 is our estimate for smooth ground. |
+| Snowmelt | 0.43 m of water a year for each degree the yearly average of summer warmth is above freezing | The heat that ground near freezing gains per degree, against the heat to melt ice. Ice reflects [43%](https://scilit.net/publications/e96128ea5a2c39775ae821e2a6833fa4) of sunlight. |
 | Upper limit | Half of the sunlight goes into evaporation: about 0.8 m of water a year without mirrors | Our assumption |
 | Thickest snow | 3 km, after which ice spreads to the next coldest ground | Our estimate, about as thick as today's caps |
 
 Lakes and sea lose depth, not a share of their volume, so shallow water goes first. With all the ice melted and all known CO2 released:
 
-| Warming | After 1,000 years | After 100,000 years |
+| Warming | After 1,000 years | After 1 million years |
 |---|---|---|
-| None | 99% of the water is still in the sea and lakes | 75% |
-| Full greenhouse gas | 80% | 41% |
-| Gas and doubled sunlight | 43% | Under 1% |
+| None | 98% of the water is still in the sea and lakes | 30% |
+| Full greenhouse gas | 78% | Under 1% |
+| Gas and 70% more sunlight | 60% | None |
+| Gas and doubled sunlight | 99% | 76%, and it stays there |
+
+**A tipping point:** more warming dries the lakes faster, until summers are warm enough to melt nearly all the snow. In this model that happens at around 80 to 100% more sunlight on top of full greenhouse gas. Exactly where depends on our estimates.
 
 - **The general idea is established:** climate models of early Mars also move ice to [cold high ground](https://arxiv.org/pdf/1207.3993).
-- **Speeds are rough.** Temperatures are yearly averages. Real evaporation is mostly in summer and around noon, so water could go considerably faster.
-- **Left out:** seasons, rain, clouds, snow melting or raising the ground, and air growing colder as it thins. Ice that has not been melted with the slider stays where it is.
+- **Speeds are rough.** The model has no day and night, and evaporation is strongest around noon, so water could go faster.
+- **Left out:** rain, clouds, snow raising the ground, and air growing colder as it thins. Ice that has not been melted with the slider stays where it is.
 
 ## Phases
 
