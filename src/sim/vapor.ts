@@ -5,7 +5,7 @@
  * whatever evaporates in a step falls again in the same step.
  */
 import { FREEZING } from './climate.ts'
-import { BANDS, bandLat, frostPoint, pushAt, seasonal, yearOfPushes, ICY } from './seasons.ts'
+import { BANDS, ICY, MOMENTS, bandLat, yearFor, yearOf, type Year } from './seasons.ts'
 
 const SECONDS_PER_YEAR = 3.15576e7
 /** Specific gas constant of water vapor, J/(kg K). */
@@ -48,7 +48,7 @@ const mostEvaporation = (sunlight: number) => ((USABLE * SUNLIGHT * (1 + sunligh
 export const evaporation = (t: number, sunlight = 0) =>
   Math.min(carried(dampness(t)), mostEvaporation(sunlight))
 
-/** A place with its yearly average temperature, in kelvin. */
+/** A place with its yearly average temperature when covered in ice, in kelvin. */
 export interface Spot {
   lat: number
   temperature: number
@@ -59,14 +59,13 @@ export interface Spot {
  * surface in kg/m³, and the metres of water that would melt. Ice never gets
  * warmer than freezing. Open water holds its heat, so it stays at its average.
  */
-export function yearAt({ lat, temperature }: Spot, pushes: Float64Array[], frost: number) {
+export function yearAt({ lat, temperature }: Spot, year: Year) {
   if (temperature > FREEZING) return { damp: dampness(temperature), melt: Infinity }
   let damp = 0
   let melt = 0
-  for (const push of pushes) {
-    const t = seasonal(temperature, pushAt(push, lat), frost)
-    damp += dampness(Math.min(t, FREEZING - 1e-6)) / pushes.length
-    melt += (Math.max(0, t - FREEZING) * MELTING) / pushes.length
+  for (const t of yearOf(temperature, lat, year)) {
+    damp += dampness(Math.min(t, FREEZING - 1e-6)) / MOMENTS.length
+    melt += (Math.max(0, t - FREEZING) * MELTING) / MOMENTS.length
   }
   return { damp, melt }
 }
@@ -116,7 +115,7 @@ export function dryOut(
   bodies: Body[],
   ground: Spot[],
   areaKm2: number,
-  { pressure, sunlight }: { pressure: number; sunlight: number },
+  { pressure, sunlight, mean }: { pressure: number; sunlight: number; mean: number },
   years: number,
 ): Snow {
   const land = new Float64Array(CLASSES)
@@ -137,11 +136,10 @@ export function dryOut(
     return { body, area: 0, shares: [...shares] }
   })
   for (let k = 0; k < CLASSES; k++) if (land[k] > 0 || wet[k] > 0) used.push(k)
-  const pushes = yearOfPushes(pressure, sunlight, ICY)
-  const frost = frostPoint(pressure)
+  const year = yearFor(pressure, sunlight, mean, ICY)
   for (const k of used) {
     const spot = { lat: bandLat(Math.floor(k / HOTTEST)), temperature: ((k % HOTTEST) + 0.5) * CLASS }
-    ;({ damp: damp[k], melt: melt[k] } = yearAt(spot, pushes, frost))
+    ;({ damp: damp[k], melt: melt[k] } = yearAt(spot, year))
   }
   used.sort((a, b) => damp[a] - damp[b])
   const catches = (k: number) => land[k] > 0 && melt[k] < Infinity && depth[k] < max

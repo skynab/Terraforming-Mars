@@ -120,7 +120,9 @@ describe('climate', () => {
   it('is coldest at the poles and on high ground', () => {
     const c = climateFor(100)
     expect(temperatureAt(c, 0, 0)).toBeCloseTo(c.equator)
-    expect(temperatureAt(c, -Math.PI / 2, 0)).toBeCloseTo(c.pole)
+    // The poles are never colder than their own sunlight keeps them.
+    expect(temperatureAt(c, -Math.PI / 2, 0)).toBeGreaterThanOrEqual(c.pole)
+    expect(temperatureAt(c, -Math.PI / 2, 0)).toBeLessThan(temperatureAt(c, -Math.PI / 4, 0))
     expect(temperatureAt(c, 0, 10_000)).toBeCloseTo(c.equator - 25)
   })
   it('knows when water freezes and boils', () => {

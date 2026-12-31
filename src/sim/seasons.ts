@@ -1,7 +1,8 @@
 /**
  * How far each season moves temperatures from their yearly average. Ground that
  * gets more sunlight than usual warms until it gives off that much more heat.
- * Mars's thin air and dry ground hold little heat, so there is almost no delay.
+ * Mars's thin air and dry ground hold little heat, so there is almost no delay,
+ * except where CO2 frost has to evaporate first.
  */
 import { DEG } from '../globe/geo.ts'
 
@@ -11,7 +12,22 @@ const ECCENTRICITY = 0.0934
 const NEAREST = 251 * DEG
 /** Sunlight at Mars's average distance, in W/m². */
 const SUN = 590
-const STEFAN = 5.670374e-8
+export const STEFAN = 5.670374e-8
+/**
+ * Heat the air carries to colder places, in W/m² for each kelvin below the
+ * planet's average. Chosen with SWINGS to match the weight of the winter caps and
+ * the Viking 2 winter.
+ */
+export const CARRIED = 0.28
+/**
+ * Ground that swings between hot days and cold nights gives off more heat than
+ * steady ground of the same average temperature, so it needs only this share of
+ * its sunlight to stay at that average.
+ */
+export const SWINGS = 0.8
+/** Heat to evaporate a kilogram of CO2 frost, in joules. */
+const FROST_HEAT = 5.9e5
+const MARS_YEAR = 5.935e7
 
 /** Share of sunlight that bare ground, and old ice, soak up. Kieffer et al. 1976 measured 43% reflected by the northern cap. */
 export const GROUND = 0.75
@@ -33,8 +49,8 @@ export function dailySunlight(lat: number, season: number): number {
 }
 
 /** Seasons at evenly spaced moments of the year. Mars moves faster when near the Sun. */
-export const MOMENTS: readonly number[] = Array.from({ length: 24 }, (_, i) => {
-  const mean = ((i + 0.5) / 24) * 2 * Math.PI
+export const MOMENTS: readonly number[] = Array.from({ length: 48 }, (_, i) => {
+  const mean = ((i + 0.5) / 48) * 2 * Math.PI
   let e = mean
   for (let k = 0; k < 20; k++) e = mean + ECCENTRICITY * Math.sin(e)
   const k = Math.sqrt((1 + ECCENTRICITY) / (1 - ECCENTRICITY))
@@ -44,7 +60,8 @@ export const MOMENTS: readonly number[] = Array.from({ length: 24 }, (_, i) => {
 /** Extra sunlight compared with the yearly average, in W/m², for each band. */
 const extraAt = (season: number) =>
   Float64Array.from({ length: BANDS }, (_, b) => dailySunlight(bandLat(b), season) - YEARLY[b])
-const YEARLY = Float64Array.from(
+/** Yearly average sunlight in each band, in W/m². */
+export const YEARLY = Float64Array.from(
   { length: BANDS },
   (_, b) => MOMENTS.reduce((sum, s) => sum + dailySunlight(bandLat(b), s), 0) / MOMENTS.length,
 )
@@ -52,8 +69,8 @@ const YEARLY = Float64Array.from(
 const EXTRA = MOMENTS.map(extraAt)
 /** The sunniest twelfth of the year. */
 const SUNNIEST = Float64Array.from({ length: BANDS }, (_, b) => {
-  const [a, c] = EXTRA.map((e) => e[b]).sort((x, y) => y - x)
-  return (a + c) / 2
+  const sunniest = EXTRA.map((e) => e[b]).sort((x, y) => y - x).slice(0, 4)
+  return sunniest.reduce((x, y) => x + y) / 4
 })
 
 export type Season = number | 'average' | 'warmest'
@@ -72,10 +89,6 @@ export function seasonPush(season: Season, pressure: number, sunlight: number, s
   return Float64Array.from({ length: BANDS }, (_, b) => (extra ? extra[b] * strength : 0))
 }
 
-/** The push at each of MOMENTS. */
-export const yearOfPushes = (pressure: number, sunlight: number, soaks: number) =>
-  MOMENTS.map((season) => seasonPush(season, pressure, sunlight, soaks))
-
 /** Push at a latitude, between its bands. */
 export function pushAt(push: Float64Array, lat: number): number {
   const x = Math.min(1, Math.max(0, lat / Math.PI + 0.5)) * (BANDS - 1)
@@ -83,6 +96,92 @@ export function pushAt(push: Float64Array, lat: number): number {
   return push[b] + (push[b + 1] - push[b]) * (x - b)
 }
 
-/** Temperature in a season from the yearly average. CO2 frost stops it from falling further. The shader has a copy. */
-export const seasonal = (average: number, push: number, frost: number) =>
-  push === 0 ? average : Math.max(frost, Math.max(0, average ** 4 + push) ** 0.25)
+/**
+ * Temperature in a season from the yearly average, before any frost. Places
+ * colder than the planet's average get some heat from the air. The shader has a copy.
+ */
+export function seasonal(average: number, push: number, planet: number): number {
+  if (push === 0) return average
+  // Heat in = heat out: STEFAN t⁴ = sunlight + CARRIED (planet - t). Newton's method, from above.
+  // Plain products, because powers are slow and this runs very often.
+  const square = average * average
+  const heat = STEFAN * Math.max(0, square * square + push) + CARRIED * planet
+  let t = Math.sqrt(Math.sqrt(heat / STEFAN))
+  for (let i = 0; i < 3; i++) {
+    const slope = STEFAN * t * t * t
+    t -= (slope * t + CARRIED * t - heat) / (4 * slope + CARRIED)
+  }
+  return t
+}
+
+/** What yearOf needs to know about a planet's year. */
+export interface Year {
+  /** The push at each of MOMENTS. */
+  pushes: Float64Array[]
+  /** The part of the push lost while the ground is under bright frost. */
+  glare: Float64Array[]
+  planet: number
+  freezing: number
+}
+
+/** Frost reflects as much as old ice, so darker ground loses some sunlight under it. */
+export function yearFor(pressure: number, sunlight: number, planet: number, soaks: number): Year {
+  const lost = ((soaks - ICY) * (1 + sunlight)) / STEFAN
+  return {
+    pushes: MOMENTS.map((season) => seasonPush(season, pressure, sunlight, soaks)),
+    glare: EXTRA.map((extra) => extra.map((e, b) => (e + YEARLY[b]) * lost)),
+    planet,
+    freezing: frostPoint(pressure),
+  }
+}
+
+/**
+ * CO2 frost on the ground at each of MOMENTS, in kg/m². Once the ground is as
+ * cold as freezing CO2, frost forms and gives off just enough heat to stop it
+ * from cooling further.
+ */
+function frostOf(average: number, lat: number, { pushes, glare, planet, freezing }: Year): Float64Array {
+  const perMoment = MARS_YEAR / pushes.length / FROST_HEAT
+  const loss = STEFAN * (freezing ** 4 - average ** 4) + CARRIED * (freezing - planet)
+  const year = new Float64Array(pushes.length)
+  let frost = 0
+  // The first round only finds out how much frost the year starts with.
+  for (let round = 0; round < 2; round++) {
+    for (let k = 0; k < pushes.length; k++) {
+      const push = pushAt(pushes[k], lat) - (frost > 0 ? pushAt(glare[k], lat) : 0)
+      frost = Math.max(0, frost + (loss - STEFAN * push) * perMoment)
+      year[k] = frost
+    }
+  }
+  return year
+}
+
+/** Temperature at each of MOMENTS at one place. In spring the ground stays cold until the frost is gone. */
+export function yearOf(average: number, lat: number, year: Year): Float64Array {
+  return frostOf(average, lat, year).map((frost, k) =>
+    frost > 0 ? year.freezing : seasonal(average, pushAt(year.pushes[k], lat), year.planet))
+}
+
+const nearestMoment = (season: number) => {
+  const away = MOMENTS.map((m) => 1 - Math.cos(m - season))
+  return away.indexOf(Math.min(...away))
+}
+
+/** For each band, ground with a yearly average colder than this has CO2 frost on it in this season. */
+export function frostLines(season: number, year: Year): Float64Array {
+  const now = nearestMoment(season)
+  return Float64Array.from({ length: BANDS }, (_, band) => {
+    let lo = 50
+    let hi = 350
+    for (let k = 0; k < 10; k++) {
+      const mid = (lo + hi) / 2
+      if (frostOf(mid, bandLat(band), year)[now] > 1) lo = mid
+      else hi = mid
+    }
+    return (lo + hi) / 2
+  })
+}
+
+/** Weight of the CO2 frost on a square metre in this season, in kilograms. */
+export const frostAt = (season: number, average: number, lat: number, year: Year) =>
+  frostOf(average, lat, year)[nearestMoment(season)]

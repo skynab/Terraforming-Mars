@@ -6,6 +6,7 @@
  * Terraforming Mars", equations 1-4, for a CO2 atmosphere.
  */
 import { MARS_AREA_KM2 } from './planet.ts'
+import { GROUND, STEFAN, SWINGS, YEARLY, pushAt } from './seasons.ts'
 
 export const FREEZING = 273.15
 export const PRESSURE_TODAY = 6.1
@@ -22,6 +23,10 @@ export interface Climate {
   mean: number
   pole: number
   equator: number
+  /** Extra sunlight, as a share of what Mars gets today. */
+  sunlight: number
+  /** Part of the average that comes from the air holding heat in, in kelvin. */
+  greenhouse: number
 }
 
 /** Ways to heat the planet from outside or by trapping more heat. */
@@ -45,14 +50,22 @@ export const gasWarming = (gas: number) => 33.5 * gas ** (Math.log10(33.5 / 0.56
 export function climateFor(pressure: number, { sunlight, gas }: Warming = { sunlight: 0, gas: 0 }): Climate {
   const bar = pressure / 1000
   const sun = 1 + sunlight
-  const mean = BLACK_BODY * sun ** 0.25 + 20 * (1 + sun) * Math.sqrt(bar) + gasWarming(gas)
-  return { mean, pole: mean - POLE_GAP / (1 + 5 * bar), equator: 1.1 * mean }
+  const greenhouse = 20 * (1 + sun) * Math.sqrt(bar) + gasWarming(gas)
+  const mean = BLACK_BODY * sun ** 0.25 + greenhouse
+  return { mean, pole: mean - POLE_GAP / (1 + 5 * bar), equator: 1.1 * mean, sunlight, greenhouse }
 }
 
-/** The shader in shaders.ts has a matching copy. */
-export function temperatureAt(climate: Climate, lat: number, height: number): number {
-  const drop = (climate.equator - climate.pole) * Math.abs(Math.sin(lat)) ** 1.5
-  return climate.equator - drop - LAPSE * height
+/**
+ * Yearly average at a place. The published formula makes the poles colder than
+ * their own sunlight would keep them, so that sunlight sets a lower limit. The
+ * air's warming is added to it, and fades with height as the air thins.
+ * `soaks` is the share of sunlight the surface takes in. The shader has a copy.
+ */
+export function temperatureAt(climate: Climate, lat: number, height: number, soaks = GROUND): number {
+  const { equator, pole, sunlight, greenhouse } = climate
+  const formula = equator - (equator - pole) * Math.abs(Math.sin(lat)) ** 1.5 - LAPSE * height
+  const alone = ((SWINGS * soaks * (1 + sunlight) * pushAt(YEARLY, lat)) / STEFAN) ** 0.25
+  return Math.max(formula, alone + greenhouse * Math.min(1, Math.exp(-height / SCALE_HEIGHT)))
 }
 
 export const pressureAt = (pressure: number, height: number) =>

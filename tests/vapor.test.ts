@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { DryingLake } from '../src/sim/drying.ts'
 import { inflatePlanet } from '../src/sim/loadPlanet.ts'
 import { MAX_SNOW, dryOut, evaporation, steps, vaporPressure, type Body } from '../src/sim/vapor.ts'
-import { BANDS } from '../src/sim/seasons.ts'
+import { BANDS, ICY } from '../src/sim/seasons.ts'
 import { temperatureAt } from '../src/sim/climate.ts'
 import { THIN_SNOW, simulate, type Controls } from '../src/sim/world.ts'
 
@@ -50,7 +50,7 @@ const pool = (temperature: number, areaKm2: number, depth: number): Body & { dep
   },
 })
 const GROUND = Array.from({ length: 2000 }, (_, i) => ({ lat: 0, temperature: 150 + i * 0.05 }))
-const AIR = { pressure: 6.1, sunlight: 0 }
+const AIR = { pressure: 6.1, sunlight: 0, mean: 216.6 }
 
 it('keeps all the water, and moves it from warm places to the coldest', () => {
   let before = Infinity
@@ -102,7 +102,7 @@ it('dries out real Mars over time and brings it back when time is reset', { time
       const lon = ((i * 2.399963229728653) % (2 * Math.PI)) - Math.PI
       const x = (lat / Math.PI + 0.5) * (BANDS - 1)
       const b = Math.min(BANDS - 2, Math.floor(x))
-      if (temperatureAt(before, lat, planet.ground(lon, lat)) < lines[b] + (lines[b + 1] - lines[b]) * (x - b)) drawn++
+      if (temperatureAt(before, lat, planet.ground(lon, lat), ICY) < lines[b] + (lines[b + 1] - lines[b]) * (x - b)) drawn++
     }
     expect(Math.abs(drawn / N - snowCover)).toBeLessThan(0.004 + snowCover * 0.1)
   }

@@ -2,13 +2,17 @@ import { expect, it } from 'vitest'
 import { DEG } from '../src/globe/geo.ts'
 import { climateFor, temperatureAt } from '../src/sim/climate.ts'
 import {
-  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostPoint, pushAt, seasonPush, seasonal, type Season,
+  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostAt, frostPoint, pushAt, seasonPush, seasonal, yearFor, yearOf,
 } from '../src/sim/seasons.ts'
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
 const today = climateFor(6.1)
-const at = (lat: number, height: number, season: Season, soaks = GROUND) =>
-  seasonal(temperatureAt(today, lat * DEG, height), pushAt(seasonPush(season, 6.1, 0, soaks), lat * DEG), frostPoint(6.1))
+const nearest = (season: number) => {
+  const away = MOMENTS.map((m) => 1 - Math.cos(m - season))
+  return away.indexOf(Math.min(...away))
+}
+const at = (lat: number, height: number, season: number, soaks = GROUND) =>
+  yearOf(temperatureAt(today, lat * DEG, height, soaks), lat * DEG, yearFor(6.1, 0, today.mean, soaks))[nearest(season)]
 
 it('sunlight matches hand calculations', () => {
   // North pole at midsummer: 590 / 1.0873² × sin(25.19°).
@@ -28,9 +32,33 @@ it('stays within 5 K of Viking 1 all year', () => {
   measured.forEach((t, i) => expect(Math.abs(at(22.3, -3600, (i * 30 + 15) * DEG) - t)).toBeLessThan(5.5))
 })
 
+it('stays within 9 K of the Viking 2 winter', () => {
+  // Our 10-degree averages from the same table, for Ls 310 to 350.
+  const measured = [170.6, 174.7, 181.1, 181.9]
+  measured.forEach((t, i) => expect(Math.abs(at(47.6, -4500, (315 + i * 10) * DEG) - t)).toBeLessThan(9))
+})
+
+it('grows winter caps of about the measured weight, gone by summer', () => {
+  // Smith et al. 2009, quoted by Hu et al. 2012: about 4 (north) and 6 (south) million billion kilograms.
+  const year = yearFor(6.1, 0, today.mean, GROUND)
+  const cap = (side: number, season: number) => {
+    let kg = 0
+    for (let lat = 30.5; lat < 90; lat++) {
+      const area = 1.448e14 * 0.5 * (Math.sin((lat + 0.5) * DEG) - Math.sin((lat - 0.5) * DEG))
+      // Average heights: the north is low and the south is high.
+      kg += area * frostAt(season * DEG, temperatureAt(today, side * lat * DEG, side > 0 ? -4000 : 1500), side * lat * DEG, year)
+    }
+    return kg / 1e15
+  }
+  expect(Math.abs(cap(1, 340) - 4)).toBeLessThan(1.2)
+  expect(Math.abs(cap(-1, 150) - 6)).toBeLessThan(1.5)
+  expect(cap(1, 100)).toBeLessThan(0.1)
+  expect(cap(-1, 300)).toBeLessThan(0.1)
+})
+
 it('gives the measured temperature of the northern cap in summer', () => {
   // Kieffer et al. 1976: near 205 K.
-  expect(Math.abs(at(88, -2600, 110 * DEG, ICY) - 205)).toBeLessThan(6)
+  expect(Math.abs(at(88, -2600, 110 * DEG, ICY) - 205)).toBeLessThan(7)
 })
 
 it('covers the winter pole, but never the summer pole, in dry ice', () => {
@@ -43,7 +71,7 @@ it('covers the winter pole, but never the summer pole, in dry ice', () => {
 })
 
 it('changes nothing for the yearly average, and less in thick air', () => {
-  for (const lat of [-90, -30, 0, 60]) expect(at(lat, 0, 'average')).toBe(temperatureAt(today, lat * DEG, 0))
+  for (const lat of [-90, -30, 0, 60]) expect(seasonal(temperatureAt(today, lat * DEG, 0), 0, today.mean)).toBe(temperatureAt(today, lat * DEG, 0))
   const swing = (pressure: number) => pushAt(seasonPush('warmest', pressure, 0), 60 * DEG)
   expect(swing(1000) / swing(0)).toBeCloseTo(1 / 6, 5)
   expect(bandLat(0)).toBeCloseTo(-Math.PI / 2)

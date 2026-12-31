@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import * as format from './format.ts'
 import { DEG } from './globe/geo.ts'
-import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor } from './sim/climate.ts'
+import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor, temperatureAt } from './sim/climate.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import type { LakeInfo } from './sim/planet.ts'
@@ -351,12 +351,13 @@ export function Tools(props: {
               ...(s.season === null
                 ? [
                     ['Equator', format.celsius(w.climate.equator)],
-                    ['Poles', format.celsius(w.climate.pole)],
+                    ['Poles', format.celsius(temperatureAt(w.climate, Math.PI / 2, 0))],
                   ]
                 : [
                     ['Equator now', format.celsius(seasonTemperature(w, 0))],
                     ['North pole now', format.celsius(seasonTemperature(w, Math.PI / 2))],
                     ['South pole now', format.celsius(seasonTemperature(w, -Math.PI / 2))],
+                    ['CO2 frozen as frost', format.tonnes(w.frostMass)],
                   ]) as [string, string][],
               [
                 'Time to lose this air',

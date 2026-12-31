@@ -118,18 +118,30 @@ When only water from the ice is used, southern meltwater is followed downhill in
 
 ## Seasons
 
-Each latitude gets more or less sunlight than its yearly average as the year goes by, from Mars's tilt and its stretched orbit. The ground warms or cools until it gives off that much more or less heat. It cannot get colder than the point where CO2 freezes out of the air (about −125 °C today), and that frost is drawn around the winter pole.
+Each latitude gets more or less sunlight than its yearly average as the year goes by, from Mars's tilt and its stretched orbit. The ground warms or cools until it gives off that much more or less heat, with some heat carried in by the air from warmer places. It cannot get colder than the point where CO2 freezes out of the air (about −125 °C today). Below that, frost builds up and is drawn around the winter pole. It reflects sunlight, and the ground stays cold in spring until it is gone.
 
 | Check | Measured | Simulation |
 |---|---|---|
 | Viking 1 (22° N), daily averages through the year | 214 to 232 K ([NASA archive](https://atmos.nmsu.edu/PDS/data/vl_1002/data/vl_avet.dat), our 30° averages) | Within about 5 K all year |
-| Northern ice cap, summer | [Near 205 K](https://scilit.net/publications/e96128ea5a2c39775ae821e2a6833fa4) | 192 to 205 K |
-| Viking 2 (48° N), winter | 173 to 181 K (same archive) | 151 to 176 K: up to 22 K too cold |
-| Winter frost reaches | About [50°](https://www.usgs.gov/centers/astrogeo-sc/science/sp-recession) latitude, or [40°](https://gemelli.colorado.edu/~lmontabone/Giuranna_et_al_2008.pdf) in the south | About 40°, or 35° in the south: too far |
+| Viking 2 (48° N), winter | 171 to 182 K (same archive) | 174 to 190 K: 1 to 8 K too warm |
+| Weight of the northern winter frost | [About 4,000 billion tonnes](https://ntrs.nasa.gov/api/citations/20140005989/downloads/20140005989.pdf), heaviest near the end of winter (Smith et al. 2009, from changes in gravity) | 3,600 billion tonnes, about a month early |
+| Weight of the southern winter frost | About 6,000 billion tonnes (same study) | 6,100 billion tonnes, at the right time |
+| Northern ice cap, summer | [Near 205 K](https://scilit.net/publications/e96128ea5a2c39775ae821e2a6833fa4) | 202 to 211 K |
+| Winter frost reaches | About [50°](https://www.usgs.gov/centers/astrogeo-sc/science/sp-recession) latitude, or [40°](https://gemelli.colorado.edu/~lmontabone/Giuranna_et_al_2008.pdf) in the south | About 54°, or 50° in the south: not far enough |
+
+Two numbers were chosen to fit the frost weights and the Viking 2 winter, so those rows are not independent checks. The others are.
+
+| Part | Used in the simulation | Basis |
+|---|---|---|
+| Heat carried by the air | 0.28 W/m² for each degree colder than the planet's average | Chosen to fit |
+| Day and night | Ground needs only 80% of its sunlight to hold its average temperature | Hot days give off far more heat than cold nights save. The 80% was chosen to fit. |
+| Frost | Reflects 43% of sunlight, and takes 590 kJ/kg to evaporate | Same as old ice; physical constant for CO2 |
+
+The yearly average is never colder than each latitude's own sunlight would keep it. This warms the poles by about 30 °C compared with the published formula alone.
 
 - **The Viking sensors** touched the ground and were not built for this, so they can be several degrees off themselves.
 - **Not checked:** other landers, and anything about thicker air. We assume thick air evens out seasons as much as it evens out the gap between equator and poles.
-- **Left out:** day and night, dust storms, weather, and heat released by freezing CO2.
+- **Left out:** the daily cycle itself, dust storms, weather, and the drop in air pressure while CO2 is frozen.
 
 ## Evaporation and snow
 
@@ -147,10 +159,10 @@ Lakes and sea lose depth, not a share of their volume, so shallow water goes fir
 
 | Warming | After 1,000 years | After 1 million years |
 |---|---|---|
-| None | 98% of the water is still in the sea and lakes | 30% |
-| Full greenhouse gas | 78% | Under 1% |
+| None | 99% of the water is still in the sea and lakes | 23% |
+| Full greenhouse gas | 79% | None |
 | Gas and 70% more sunlight | 60% | None |
-| Gas and doubled sunlight | 99% | 76%, and it stays there |
+| Gas and doubled sunlight | Over 99% | 92%, and it stays there |
 
 **A tipping point:** more warming dries the lakes faster, until summers are warm enough to melt nearly all the snow. In this model that happens at around 80 to 100% more sunlight on top of full greenhouse gas. Exactly where depends on our estimates.
 

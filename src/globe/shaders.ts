@@ -1,4 +1,5 @@
-import { BANDS } from '../sim/seasons.ts'
+import { LAPSE, SCALE_HEIGHT } from '../sim/climate.ts'
+import { BANDS, CARRIED, GROUND, ICY, STEFAN, SWINGS, YEARLY } from '../sim/seasons.ts'
 
 const common = /* glsl */ `
 precision highp float;
@@ -229,15 +230,20 @@ const ramp = (name: string, stops: [number, number, number, number][]) => {
 export const terrainFragment = /* glsl */ `
 ${common}
 #define BANDS ${BANDS}
+const float YEARLY[BANDS] = float[](${[...YEARLY].map((v) => v.toFixed(3)).join(', ')});
+const float STEFAN = ${STEFAN};
+const float CARRIED = ${CARRIED.toFixed(3)};
 uniform vec3 uSun;
 uniform int uColorMode;    // 0 natural, 1 elevation, 2 temperature
-uniform vec3 uClimate;     // equator and pole temperature, cooling per metre
-uniform vec3 uBefore;      // the same, before any air was lost
+uniform vec4 uClimate;     // equator and pole temperature, extra sunlight, warming by the air
+uniform vec4 uBefore;      // the same, before any air was lost
 uniform bool uSnowOn;
 uniform vec2 uSnow[BANDS]; // by latitude: ground colder than x is under snow, warmer than y is clear
 uniform float uPush[BANDS];    // season shown, as in seasons.ts
 uniform float uWarmest[BANDS]; // warmest month, for plants
-uniform float uFrost;      // temperature at which CO2 freezes, or 0 to hide it
+uniform float uFrost;      // temperature at which CO2 freezes
+uniform float uPlanet;     // average temperature of the planet
+uniform float uFrostLine[BANDS]; // ground with a colder yearly average is under CO2 frost
 uniform bool uFreezes;
 uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
@@ -256,15 +262,23 @@ ${ramp('surfaceColor', SURFACE_STOPS)}
 ${ramp('temperatureColor', TEMPERATURE_STOPS)}
 
 // Copy of temperatureAt() in climate.ts.
-float temperatureAt(vec3 climate, float lat, float height) {
-  return climate.x - (climate.x - climate.y) * pow(abs(sin(lat)), 1.5) - climate.z * height;
+float temperatureAt(vec4 climate, float sunny, float soaks, float lat, float height) {
+  float formula = climate.x - (climate.x - climate.y) * pow(abs(sin(lat)), 1.5) - ${LAPSE} * height;
+  float alone = sqrt(sqrt(${SWINGS} * soaks * (1.0 + climate.z) * sunny / STEFAN));
+  return max(formula, alone + climate.w * min(1.0, exp(-height / ${SCALE_HEIGHT.toFixed(1)})));
 }
 
 // Copies of pushAt() and seasonal() in seasons.ts.
 float seasonal(float average, float push) {
   if (push == 0.0) return average;
   float square = average * average;
-  return max(uFrost, sqrt(sqrt(max(0.0, square * square + push))));
+  float heat = STEFAN * max(0.0, square * square + push) + CARRIED * uPlanet;
+  float t = sqrt(sqrt(heat / STEFAN));
+  for (int i = 0; i < 3; i++) {
+    float slope = STEFAN * t * t * t;
+    t -= (slope * t + CARRIED * t - heat) / (4.0 * slope + CARRIED);
+  }
+  return t;
 }
 
 float hash(vec3 p) {
@@ -330,8 +344,11 @@ void main() {
   float band = clamp(ll.y / PI + 0.5, 0.0, 1.0) * float(BANDS - 1);
   int south = min(int(band), BANDS - 2);
   band -= float(south);
-  float average = temperatureAt(uClimate, ll.y, max(h, sea));
-  float temperature = seasonal(average, mix(uPush[south], uPush[south + 1], band));
+  float sunny = mix(YEARLY[south], YEARLY[south + 1], band);
+  float average = temperatureAt(uClimate, sunny, ${GROUND}, ll.y, max(h, sea));
+  // How far below the frost line this is, in degrees. No season has no frost.
+  float frosty = mix(uFrostLine[south], uFrostLine[south + 1], band) - average;
+  float temperature = frosty > 0.0 ? uFrost : seasonal(average, mix(uPush[south], uPush[south + 1], band));
   // Plants go by the warmest month. No need to work it out where none can grow.
   float summer = uPlants.x > 1e5 ? 0.0 : seasonal(average, mix(uWarmest[south], uWarmest[south + 1], band));
   vec3 color = surfaceColor(h);
@@ -362,12 +379,12 @@ void main() {
     color = mix(color, water, wet);
   }
 
-  bool chilly = uPush[0] != 0.0 && temperature < uFrost + 2.0;
+  bool chilly = frosty > -1.0;
   if ((uSnowOn || chilly) && uColorMode != 2) {
     vec2 edge = mix(uSnow[south], uSnow[south + 1], band);
-    float snow = !uSnowOn ? 0.0 : 1.0 - smoothstep(edge.x, edge.y, temperatureAt(uBefore, ll.y, max(h, sea)));
+    float snow = !uSnowOn ? 0.0 : 1.0 - smoothstep(edge.x, edge.y, temperatureAt(uBefore, sunny, ${ICY}, ll.y, max(h, sea)));
     // Dry-ice frost is thinner, so some of the ground shows through.
-    if (chilly) snow = max(snow, 0.75 * (1.0 - smoothstep(uFrost, uFrost + 2.0, temperature)));
+    if (chilly) snow = max(snow, 0.75 * smoothstep(-1.0, 1.0, frosty));
     vec3 light = SNOW * (0.22 + max(dot(normalize(mix(n, up, wet)), uSun), 0.0));
     color = mix(color, light, snow * (uColorMode == 0 ? 0.95 : 0.4));
   }
