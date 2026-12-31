@@ -175,6 +175,9 @@ dialog h2 { margin: 0; font-size: 18px; }
 dialog h3 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
 dialog ul { margin: 0; padding-left: 18px; font-size: 13px; }
 dialog .note { margin: 12px 0; }
+dialog summary { font-size: 14px; }
+dialog details .note { margin: 0 0 10px; }
+dialog details + button { margin-top: 14px; }
 
 /* Bigger targets for fingers, and text large enough that iPhones do not zoom in. */
 @media (pointer: coarse) {
