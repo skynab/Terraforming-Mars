@@ -10,6 +10,9 @@ export const metres = (v: number) => `${minus(grouped(Math.round(v)))} m`
 export const cubicKm = (v: number) =>
   v >= 1e6 ? `${(v / 1e6).toFixed(v < 1e7 ? 2 : 1)} million km³` : `${grouped(Math.round(v))} km³`
 
+/** Water carried by a river. */
+export const flow = (v: number) => `${grouped(Number(v.toPrecision(2)))} m³/s`
+
 export const percent = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`
 
 export const celsius = (kelvin: number) => `${minus((kelvin - 273.15).toFixed(0))} °C`

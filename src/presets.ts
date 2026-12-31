@@ -41,6 +41,11 @@ export const PRESETS: Preset[] = [
     settings: { seaLevel: -3790, pressure: 1000 },
   },
   {
+    name: 'Rivers of ancient Mars',
+    note: 'Rain on the ancient ocean’s world, about as much as its old lake beds suggest. Many rivers follow valleys that are really there. Zoom in to see the smaller ones.',
+    settings: { seaLevel: -3790, pressure: 1000, rain: 160 },
+  },
+  {
     name: 'Restarted core',
     note: 'An Earth-strength magnetic field turns the solar wind aside.',
     settings: { field: { ...core, strength: 30_000 } },

@@ -1,5 +1,11 @@
 import { LAPSE, SCALE_HEIGHT } from '../sim/climate.ts'
+import { STEPS } from '../sim/rivers.ts'
 import { BANDS, CARRIED, FROST_SLOPE, GROUND, ICY, STEFAN, SWINGS, YEARLY } from '../sim/seasons.ts'
+
+/** Which rivers to show is set for this many sizes of map cell on screen, each twice the last. */
+export const RIVER_ZOOMS = 8
+/** The first is for cells 2 to the power of minus this wide, in pixels. */
+export const RIVERS_FROM = 3
 
 const common = /* glsl */ `
 precision highp float;
@@ -249,6 +255,10 @@ uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
 uniform vec4 uHaze;        // sky colour, thickness
 uniform vec3 cameraPosition;
+uniform bool uRiversOn;
+uniform highp usampler2D uRivers; // half as many cells as uHeights: see pack() in rivers.ts
+uniform sampler2D uRiverSizes;    // sizes from 0 to 31, with the largest nearby in each coarser step
+uniform float uRiverLeast[${RIVER_ZOOMS}]; // smallest size to show, by how large a cell is on screen
 uniform vec3 uAim;       // longitude, latitude, crater radius while aiming (0 = off)
 uniform vec4 uBlast;     // longitude, latitude, crater radius, age 0..1 (radius 0 = none)
 uniform vec3 uSelection; // longitude, latitude, half size of the area being drawn
@@ -301,6 +311,73 @@ const vec3 SNOW = vec3(0.93, 0.95, 0.97);
 vec3 waterColor(float depth) {
   vec3 shelf = mix(vec3(0.24, 0.52, 0.55), vec3(0.09, 0.30, 0.45), clamp(depth / 600.0, 0.0, 1.0));
   return mix(shelf, vec3(0.03, 0.12, 0.27), clamp((depth - 600.0) / 4000.0, 0.0, 1.0));
+}
+
+const ivec2 STEPS[8] = ivec2[](${STEPS.map(([x, y]) => `ivec2(${x}, ${y})`).join(', ')});
+
+int riverCell(ivec2 q, ivec2 grid) {
+  return int(texelFetch(uRivers, ivec2((q.x + grid.x) % grid.x, clamp(q.y, 0, grid.y - 1)), 0).r);
+}
+
+// The lowest part of a cell, which is where its river runs.
+vec2 lowSpot(ivec2 q, int river) {
+  return vec2(q) + 0.25 + 0.5 * vec2(river & 1, (river >> 1) & 1);
+}
+
+// How much of this pixel, whose size is given in radians, is river.
+float riverAt(vec2 ll, float pixel) {
+  ivec2 grid = ivec2(uGrid) / 2;
+  vec2 uv = vec2(ll.x / (2.0 * PI) + 0.5, 0.5 - ll.y / PI);
+  float cell = PI / float(grid.y) / pixel; // pixels in a cell
+  float zoom = clamp(log2(cell) + ${RIVERS_FROM}.0, 0.0, ${RIVER_ZOOMS - 1}.0);
+  int z = min(int(zoom), ${RIVER_ZOOMS - 2});
+  float least = mix(uRiverLeast[z], uRiverLeast[z + 1], zoom - float(z));
+  float close = smoothstep(2.0, 4.0, cell);
+  float far = 0.0;
+  if (close < 1.0) {
+    float size = textureLod(uRiverSizes, uv, max(0.0, -log2(cell))).r * 255.0;
+    far = smoothstep(least - 1.0, least + 3.0, size) * 0.8;
+  }
+  if (close <= 0.0) return far;
+  // This covers at least two cells to every side, so most places without a river end here.
+  if (textureLod(uRiverSizes, uv, 2.0).r == 0.0) return far * (1.0 - close);
+  vec2 p = uv * vec2(grid);
+  // Curves can reach a little beyond the next cell, so look two cells away on the nearer side.
+  ivec2 at = ivec2(floor(p - 0.5)) - 1;
+  // A cell is narrower than it is tall, away from the equator.
+  vec2 shape = vec2(max(cos(ll.y), 0.01), 1.0) * cell;
+  float near = 0.0;
+  for (int k = 0; k < 16; k++) {
+    ivec2 q = at + ivec2(k & 3, k >> 2);
+    if (q.y < 0 || q.y >= grid.y) continue;
+    int river = riverCell(q, grid);
+    float size = float(river >> 5);
+    if (size < 0.5 || size < least - 1.0) continue;
+    // From halfway to the next cell to halfway to the one after, bending around the next.
+    ivec2 r = q + STEPS[(river >> 2) & 7];
+    float halfWidth = 0.5 + 0.06 * size + cell * 0.0001 * size * size;
+    // The curve stays within 1.1 cells of the middle of the next cell.
+    if (length(vec2(r) + 0.5 - p) > 1.15 + (halfWidth + 0.7) / shape.x) continue;
+    int next = riverCell(r, grid);
+    vec2 bend = (lowSpot(r, next) - p) * shape;
+    vec2 from = ((lowSpot(q, river) - p) * shape + bend) * 0.5;
+    vec2 to = bend;
+    if (next >> 5 > 0) {
+      ivec2 t = r + STEPS[(next >> 2) & 7];
+      to = (bend + (lowSpot(t, riverCell(t, grid)) - p) * shape) * 0.5;
+    }
+    float away = 1e5;
+    vec2 a = from;
+    for (int part = 1; part <= 5; part++) {
+      float f = float(part) * 0.2;
+      vec2 b = mix(mix(from, bend, f), mix(bend, to, f), f);
+      vec2 along = b - a;
+      away = min(away, length(a + along * clamp(-dot(a, along) / max(dot(along, along), 1e-6), 0.0, 1.0)));
+      a = b;
+    }
+    near = max(near, (1.0 - smoothstep(halfWidth - 0.5, halfWidth + 0.7, away)) * clamp(size - least + 1.0, 0.0, 1.0));
+  }
+  return mix(far, near, close);
 }
 
 void main() {
@@ -366,6 +443,14 @@ void main() {
   }
   color = mix(color, ICE, smoothstep(5.0, 60.0, ground.y) * (uColorMode == 0 ? 1.0 : uColorMode == 1 ? 0.4 : 0.0));
   color *= 0.22 + max(dot(n, uSun), 0.0);
+
+  if (uRiversOn && uColorMode != 2 && ground.y < 5.0) {
+    float river = riverAt(ll, pixel);
+    if (river > 0.0) {
+      vec3 water = mix(vec3(0.13, 0.36, 0.50), vec3(0.66, 0.77, 0.84), uFreezes ? smoothstep(274.0, 272.0, temperature) : 0.0);
+      color = mix(color, water * (0.3 + 0.9 * max(dot(up, uSun), 0.0)), river);
+    }
+  }
 
   // Water gets a flat surface with a soft glint, and a smooth shoreline.
   float depth = sea - h;

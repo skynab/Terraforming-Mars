@@ -1,5 +1,5 @@
 import { inflate, inflateHeightmap, type HeightmapEntry } from '../data/heightmap.ts'
-import { inBackground } from './background.ts'
+import { inBackground, riversInBackground } from './background.ts'
 import { Engine, partsOf, type Update } from './engine.ts'
 import { download } from './loadPlanet.ts'
 import { Planet } from './planet.ts'
@@ -34,6 +34,7 @@ async function load(base: string, entry: HeightmapEntry) {
   )
   const planet = new Planet(heights, ice)
   planet.solveLater = inBackground
+  planet.riversLater = riversInBackground
   planet.onFlooded = () => report(false)
   engine = new Engine(planet)
   report(true)

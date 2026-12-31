@@ -5,6 +5,7 @@ import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor, temperatureAt } fro
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import type { LakeInfo } from './sim/planet.ts'
+import type { RiverFacts } from './sim/rivers.ts'
 import { SOIL_CO2, seasonTemperature, yearsToLose, type Controls, type World } from './sim/world.ts'
 
 /** Lowest sea slider position, just below where the sea starts to fill. */
@@ -26,6 +27,7 @@ export const DEFAULTS: Settings = {
   seaLevel: DRY_LEVEL,
   meltwaterOnly: false,
   plants: 0,
+  rain: 0,
   strikes: [],
 }
 
@@ -43,6 +45,7 @@ const logScale = (min: number, max: number) => ({
 const FIELD = logScale(10, 60_000)
 const YEARS = logScale(1, 4e9)
 const PRESSURE = logScale(6.1, 3000)
+const RAIN = logScale(10, 1000)
 const GAS = logScale(0.001, MAX_GAS)
 const METEOR = logScale(2000, 100_000)
 const tidy = (v: number) => Number(v.toPrecision(2))
@@ -113,6 +116,17 @@ const MATERIALS: [Material, string][] = [
 const COMPASS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest']
 /** Craters narrower than this cover only a few cells of the elevation map. */
 const CLEAR_CRATER = 20_000
+
+const riverRows = ({ runoffKm3, reaches, largest }: RiverFacts): [string, string][] => [
+  ['Runoff in a year', format.cubicKm(runoffKm3)],
+  ['Reaches the sea or a lake', format.percent(reaches)],
+  ...(largest
+    ? ([
+        ['Largest river', format.flow(largest.flow)],
+        ['Where it is largest', format.place(largest.lat / DEG, largest.lon / DEG)],
+      ] as [string, string][])
+    : []),
+]
 
 const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
 
@@ -202,6 +216,15 @@ export function Tools(props: {
               />
               Use only water from the ice
             </label>
+            <Slider
+              label="Rain that runs off"
+              shown={s.rain === 0 ? 'None' : `${s.rain} mm a year`}
+              min={0}
+              max={100}
+              step={0.5}
+              value={RAIN.to(s.rain)}
+              onChange={(v) => onChange({ rain: tidy(RAIN.from(v)) })}
+            />
           </>
         )}
         {w && (
@@ -217,6 +240,7 @@ export function Tools(props: {
                     ['Mars under new snow', format.percent(w.snowCover)],
                   ] as [string, string][])
                 : []),
+              ...(w.rivers ? riverRows(w.rivers) : []),
               ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
               ['Deepest point', format.metres(w.water.deepest)],
               [realistic ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
@@ -228,6 +252,12 @@ export function Tools(props: {
           {(realistic || s.meltwaterOnly) && ' Water from the southern ice runs downhill into lakes.'} Ice depth is
           estimated from the terrain.
         </p>
+        {w?.rivers && (
+          <p className="note">
+            Rivers {realistic ? 'carry snow that melts in summer' : 'show where this rain would run, however cold it is'}.
+            They are drawn wider than life, and end in hollows where all their water dries up.
+          </p>
+        )}
       </Tool>
 
       <Tool title="Magnetic field" disabled={disabled}>

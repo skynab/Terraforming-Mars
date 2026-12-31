@@ -42,7 +42,7 @@ const TO_METRES = SECONDS_PER_YEAR / 1000
 /** Metres of water a year from a difference in dampness, in kg/m³. */
 const carried = (difference: number) => EXCHANGE * WIND * difference * TO_METRES
 /** The most that sunlight can evaporate, in metres a year. */
-const mostEvaporation = (sunlight: number) => ((USABLE * SUNLIGHT * (1 + sunlight)) / LATENT) * TO_METRES
+export const mostEvaporation = (sunlight: number) => ((USABLE * SUNLIGHT * (1 + sunlight)) / LATENT) * TO_METRES
 
 /** Metres of water a year that a surface loses to perfectly dry air. */
 export const evaporation = (t: number, sunlight = 0) =>
@@ -93,7 +93,8 @@ export interface Snow {
 }
 
 
-const classOf = ({ lat, temperature }: Spot) =>
+/** The class of ground that a place belongs to. */
+export const classOf = ({ lat, temperature }: Spot) =>
   Math.round((lat / Math.PI + 0.5) * (BANDS - 1)) * HOTTEST +
   Math.min(HOTTEST - 1, Math.max(0, Math.floor(temperature / CLASS)))
 
@@ -124,6 +125,15 @@ export function* steps(years: number): Generator<number> {
   }
 }
 
+/** The state of the air at the end, for every class of ground. In metres of water a year. */
+export interface Weather {
+  snow: Snow
+  /** Snow that falls and melts again within the year. */
+  runoff: Float64Array
+  /** What open water would lose. */
+  loss: Float64Array
+}
+
 /**
  * Moves water from the bodies to the coldest ground for some years. Snow that
  * melts in summer runs back to the water it came from, so only snow that lasts
@@ -135,7 +145,7 @@ export function dryOut(
   areaKm2: number,
   { pressure, sunlight, mean }: { pressure: number; sunlight: number; mean: number },
   years: number,
-): Snow {
+): Weather {
   const land = new Float64Array(CLASSES)
   for (const spot of ground) land[classOf(spot)] += areaKm2
   const depth = new Float64Array(CLASSES) // metres of water, not yet as ice
@@ -166,8 +176,8 @@ export function dryOut(
   /** Snow that falls in a year and is still there at the end of it, in metres of water. */
   const lasts = (k: number, vapor: number) => (catches(k) ? Math.max(0, -rate(k, vapor) - melt[k]) : 0)
 
-  let snow = 0
-  for (const dt of steps(years)) {
+  /** Finds the dampness of the air at which as much falls as evaporates. */
+  const settle = (dt: number) => {
     wet.fill(0)
     for (const w of waters) {
       w.area = w.body.areaKm2()
@@ -175,7 +185,6 @@ export function dryOut(
       for (const [k, share] of w.shares) if (depth[k] === 0) wet[k] += w.area * share
     }
     waters = waters.filter((w) => w.area > 0)
-    // The dampness at which as much falls as evaporates.
     let lo = 0
     let hi = 0
     for (const k of used) if (wet[k] > 0 || depth[k] > 0) hi = Math.max(hi, damp[k])
@@ -192,8 +201,12 @@ export function dryOut(
       if (gain > 0) lo = vapor
       else hi = vapor
     }
-    const vapor = (lo + hi) / 2
+    return { vapor: (lo + hi) / 2, active }
+  }
 
+  let snow = 0
+  for (const dt of steps(years)) {
+    const { vapor, active } = settle(dt)
     let falling = 0
     let lasting = 0
     for (const k of active) {
@@ -241,10 +254,22 @@ export function dryOut(
   }
   for (const k of used) snow += (depth[k] / 1000) * land[k]
 
-  // Classes with no ground of their own take the thickness of the next warmer one.
+  // Classes with no ground of their own take the values of the next warmer one.
   const thick = new Float64Array(CLASSES)
+  const runoff = new Float64Array(CLASSES)
+  const loss = new Float64Array(CLASSES)
+  const { vapor } = settle(1)
   for (let k = CLASSES - 1; k >= 0; k--) {
-    thick[k] = land[k] > 0 ? (depth[k] * 1000) / ICE_DENSITY : (k + 1) % HOTTEST === 0 ? 0 : thick[k + 1]
+    if (land[k] > 0) {
+      thick[k] = (depth[k] * 1000) / ICE_DENSITY
+      const r = rate(k, vapor)
+      loss[k] = Math.max(0, r)
+      if (catches(k)) runoff[k] = Math.min(Math.max(0, -r), melt[k])
+    } else if ((k + 1) % HOTTEST !== 0) {
+      thick[k] = thick[k + 1]
+      runoff[k] = runoff[k + 1]
+      loss[k] = loss[k + 1]
+    }
   }
-  return snowOf(snow, thick)
+  return { snow: snowOf(snow, thick), runoff, loss }
 }

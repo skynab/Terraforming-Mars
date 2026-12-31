@@ -6,6 +6,7 @@ import { NORTH_BASIN, cellAt, solve, spread, type Solved, type Task } from './fl
 import { DryingLake } from './drying.ts'
 import { MarsMap, NOTHING, spanOf, type Span } from './map.ts'
 import { NO_LAKE, type Pour } from './lakes.ts'
+import { solveRivers, type RiverTask, type Rivers } from './rivers.ts'
 
 /** Ground this close above where the sea starts is all part of the first sea, in metres. */
 const FIRST_SEA = 20
@@ -132,6 +133,14 @@ export class Planet extends MarsMap {
   private solving = false
   /** Counts the changes that need a new answer. */
   private asked = 0
+  /** The same for solveRivers(). The old rivers stay until it answers. */
+  riversLater: ((task: RiverTask) => Promise<Rivers>) | null = null
+  private routing = false
+  /** What the rivers were last asked for: the ground, the water and the rain. */
+  private riverKey = ''
+  private riverTask: RiverTask | null = null
+  /** The lowest height in each 2 by 2 cells, and which one it was. */
+  private lowGround: { version: number; melt: number; heights: Int16Array; corners: Uint8Array } | null = null
   /** Whole-metre heights of the two icy bands with the melted ice removed. */
   private readonly bands: Int16Array
   private caps: Cap[] = []
@@ -500,6 +509,88 @@ export class Planet extends MarsMap {
       meltwaterKm3: this.meltwaterOf(0) + this.meltwaterOf(1),
       iceLeftKm3: this.totalIceKm3 * (1 - melt),
     }
+  }
+
+  /**
+   * Makes rivers from this much rain, or none. Call after apply(). `name` must
+   * change whenever the rain does.
+   */
+  setRain(rain: RiverTask['rain'] | null, name: string) {
+    const key = rain ? [name, this.version, this.melt, this.reachVersion, this.seaLevel, this.lakesOn].join() : ''
+    if (key === this.riverKey) return
+    this.riverKey = key
+    if (!rain) {
+      this.riverTask = null
+      this.showRivers(null)
+      return
+    }
+    this.riverTask = this.toRivers(rain)
+    if (!this.riversLater) this.showRivers(solveRivers(this.riverTask))
+    else if (!this.routing) void this.routeSoon()
+  }
+
+  private showRivers(rivers: Rivers | null) {
+    if (!rivers && !this.rivers) return
+    this.rivers = rivers
+    this.riversVersion++
+  }
+
+  private async routeSoon() {
+    this.routing = true
+    for (let task = this.riverTask; task; ) {
+      let rivers: Rivers
+      try {
+        rivers = await this.riversLater!(task)
+      } catch {
+        this.riversLater = null
+        rivers = solveRivers(task)
+      }
+      // Rain that has changed since still gets drawn on the way, unless it stopped.
+      if (this.riverTask) this.showRivers(rivers)
+      const done = this.riverTask === task || !this.riverTask
+      task = done ? null : this.riverTask
+      if (!done) this.onFlooded()
+    }
+    this.routing = false
+    this.onFlooded()
+  }
+
+  /** The ground and water on a grid with half as many rows and columns. */
+  private toRivers(rain: RiverTask['rain']): RiverTask {
+    const { base, loss, reach, lakes, lakesOn, seaLevel } = this
+    const { data } = base
+    const [width, height] = [base.width / 2, base.height / 2]
+    const at = (row: number, col: number, corner: number) => (row * 2 + (corner >> 1)) * base.width + col * 2 + (corner & 1)
+    if (this.lowGround?.version !== this.version || this.lowGround.melt !== this.melt) {
+      const heights = new Int16Array(width * height)
+      const corners = new Uint8Array(width * height)
+      for (let row = 0, i = 0; row < height; row++) {
+        for (let col = 0; col < width; col++, i++) {
+          let lowest = Infinity
+          for (let corner = 0; corner < 4; corner++) {
+            const fullRow = row * 2 + (corner >> 1)
+            const cap = this.capOf(fullRow)
+            let h = data[at(row, col, corner)]
+            if (cap !== -1) h -= Math.round(Math.min(this.iceCell(cap, col * 2 + (corner & 1), fullRow), loss[cap]))
+            if (h >= lowest) continue
+            lowest = h
+            corners[i] = corner
+          }
+          heights[i] = lowest
+        }
+      }
+      this.lowGround = { version: this.version, melt: this.melt, heights, corners }
+    }
+    const { heights, corners } = this.lowGround
+    const water = new Uint8Array(width * height)
+    for (let row = 0, i = 0; row < height; row++) {
+      for (let col = 0; col < width; col++, i++) {
+        const cell = at(row, col, corners[i])
+        if (reach[cell] < seaLevel || (lakesOn && lakes[cell] !== NO_LAKE)) water[i] = 1
+      }
+    }
+    const areas = Float64Array.from({ length: height }, (_, row) => cellAreaKm2(width, height, row))
+    return { heights, corners, water, width, areas, rain }
   }
 
   /** The lakes, all full. */

@@ -7,16 +7,22 @@ import {
   GLSL3,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   NearestFilter,
   PerspectiveCamera,
   RawShaderMaterial,
+  RedFormat,
   RedIntegerFormat,
+  RepeatWrapping,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   ShortType,
+  UnsignedByteType,
+  UnsignedShortType,
   Vector2,
   Vector3,
   Vector4,
@@ -27,13 +33,14 @@ import { skyColor, temperatureAt } from '../sim/climate.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import { BANDS, ICY, frostLog } from '../sim/seasons.ts'
 import type { MarsMap } from '../sim/map.ts'
+import { sizeSteps } from '../sim/rivers.ts'
 import { THIN_SNOW, type World } from '../sim/world.ts'
 import { MapControls, START, type Limits, type Pose } from './controls.ts'
 import { DetailTiles, emptyTiles } from './detail.ts'
 import { DEG, clamp, toTile, type LonLat } from './geo.ts'
 import { Magnetosphere, direction } from './magnetosphere.ts'
 import { CHUNK_CELLS, MAX_CHUNKS, selectChunks } from './quadtree.ts'
-import { airFragment, airVertex, terrainFragment, terrainVertex } from './shaders.ts'
+import { RIVERS_FROM, RIVER_ZOOMS, airFragment, airVertex, terrainFragment, terrainVertex } from './shaders.ts'
 import {
   PlanetSurface,
   RegionSurface,
@@ -93,6 +100,8 @@ export interface Reading {
   depth: number
   /** Ice thickness, in metres. */
   ice: number
+  /** Flow of the river here, in cubic metres a second. */
+  river: number
   /** Thickness of water that fell as snow, in metres of ice. */
   snow: number
 }
@@ -167,6 +176,7 @@ export class Globe {
   private terrainVersion = -1
   private reachVersion = -1
   private lakesVersion = -1
+  private riversVersion = -1
   /** Whether the whole lake texture has been drawn with, so it can be changed in parts. */
   private lakesDrawn = false
   private exaggeration = 5
@@ -220,6 +230,10 @@ export class Globe {
         uReach: { value: null },
         uLakes: { value: null },
         uLakesOn: { value: false },
+        uRiversOn: { value: false },
+        uRivers: { value: null },
+        uRiverSizes: { value: null },
+        uRiverLeast: { value: new Float32Array(RIVER_ZOOMS) },
         uDetail: { value: false },
         uTileGrid: { value: new Vector2(1, 1) },
         uTileSize: { value: 1 },
@@ -309,6 +323,7 @@ export class Globe {
     this.reachVersion = planet.reachVersion
     this.lakesVersion = planet.lakesVersion
     this.lakesDrawn = false
+    this.riversVersion = -1
     this.detail?.setStrikes(planet.strikes)
     this.measureRegion()
     this.refreshPlanet()
@@ -420,10 +435,48 @@ export class Globe {
       }
       u.uLakes.value.needsUpdate = true
     }
+    if (this.riversVersion !== this.map.riversVersion) {
+      this.riversVersion = this.map.riversVersion
+      this.showRivers(this.map)
+    }
     u.uLakesOn.value = this.map.lakesOn
     u.uIceLoss.value.fromArray(this.map.loss)
     u.uSea.value = Math.max(DRY, this.map.seaLevel)
     this.invalidate()
+  }
+
+  private showRivers({ rivers, base }: MarsMap) {
+    const u = this.material.uniforms
+    u.uRiversOn.value = rivers !== null
+    if (!rivers) {
+      // Something has to be there, even when nothing is drawn from it.
+      u.uRivers.value?.dispose()
+      u.uRiverSizes.value?.dispose()
+      u.uRivers.value = riverTexture(new Uint16Array(1), 1, 1)
+      u.uRiverSizes.value = sizeTexture(new Uint8Array(1), 1, 1)
+      return
+    }
+    const [width, height] = [base.width / 2, base.height / 2]
+    // The arrays are new each time. Textures of the same size only change what they point to.
+    if (u.uRivers.value?.image.width !== width) {
+      u.uRivers.value?.dispose()
+      u.uRiverSizes.value?.dispose()
+      u.uRivers.value = riverTexture(rivers.cells, width, height)
+      u.uRiverSizes.value = sizeTexture(rivers.sizes, width, height)
+    } else {
+      u.uRivers.value.image.data = rivers.cells
+      u.uRivers.value.needsUpdate = true
+      setSizes(u.uRiverSizes.value, rivers.sizes, width, height)
+    }
+    // From afar only the largest rivers are shown, so that they stay apart.
+    u.uRiverLeast.value.set(
+      Array.from({ length: RIVER_ZOOMS }, (_, k) => {
+        const crowded = 0.03 * 2 ** (k - RIVERS_FROM)
+        let size = 1
+        while (size < 31 && rivers.facts.shares[size] > crowded) size++
+        return size
+      }),
+    )
   }
 
   /** Shows the result of a simulation run. */
@@ -927,6 +980,7 @@ export class Globe {
         elevation: this.groundAt(hit.lon, hit.lat),
         depth: Math.max(0, map.waterAt(hit.lon, hit.lat) - this.groundAt(hit.lon, hit.lat)),
         ice: map.iceLeft(hit.lon, hit.lat),
+        river: map.riverAt(hit.lon, hit.lat),
       },
     )
   }
@@ -955,6 +1009,35 @@ function gridTexture(data: Int16Array, width: number, height: number) {
   texture.unpackAlignment = 2
   texture.needsUpdate = true
   return texture
+}
+
+function riverTexture(cells: Uint16Array, width: number, height: number) {
+  const texture = new DataTexture(cells as Uint16Array<ArrayBuffer>, width, height, RedIntegerFormat, UnsignedShortType)
+  texture.internalFormat = 'R16UI'
+  texture.minFilter = texture.magFilter = NearestFilter
+  texture.unpackAlignment = 2
+  texture.needsUpdate = true
+  return texture
+}
+
+function sizeTexture(sizes: Uint8Array, width: number, height: number) {
+  const texture = new DataTexture(null, width, height, RedFormat, UnsignedByteType)
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.magFilter = LinearFilter
+  texture.wrapS = RepeatWrapping
+  texture.generateMipmaps = false
+  texture.unpackAlignment = 1
+  setSizes(texture, sizes, width, height)
+  return texture
+}
+
+function setSizes(texture: DataTexture, sizes: Uint8Array, width: number, height: number) {
+  texture.mipmaps = sizeSteps(width, height).map(({ width, height, start }) => ({
+    data: sizes.subarray(start, start + width * height) as Uint8Array<ArrayBuffer>,
+    width,
+    height,
+  }))
+  texture.needsUpdate = true
 }
 
 /** A square grid with a skirt around its edge, reused for every chunk. */

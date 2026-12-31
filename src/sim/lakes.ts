@@ -224,7 +224,7 @@ class Grid {
   }
 }
 
-class Heap {
+export class Heap {
   private readonly heights: number[] = []
   private readonly cells: number[] = []
 

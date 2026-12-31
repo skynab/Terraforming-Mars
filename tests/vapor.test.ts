@@ -56,7 +56,7 @@ it('keeps all the water, and moves it from warm places to the coldest', () => {
   let before = Infinity
   for (const years of [1, 30, 1000, 1e5, 1e7, 4e9]) {
     const [warm, cold] = [pool(255, 1e6, 500), pool(175, 1e6, 500)]
-    const snow = dryOut([warm, cold], GROUND, 1000, AIR, years)
+    const { snow } = dryOut([warm, cold], GROUND, 1000, AIR, years)
     expect(warm.depth * 1000 + cold.depth * 1000 + snow.km3).toBeCloseTo(1e6, 0)
     expect(warm.depth).toBeLessThanOrEqual(cold.depth)
     expect(warm.depth).toBeLessThanOrEqual(before)
@@ -76,7 +76,7 @@ it('dries out real Mars over time and brings it back when time is reset', { time
   const planet = await inflatePlanet(file(level.file), file(level.ice), level)
   const run = (years: number, change: Partial<Controls> = {}) =>
     simulate(planet, {
-      mode: 'realistic', pressure: 6.1, soilCO2: 14, years, season: null, sunlight: 0, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
+      mode: 'realistic', rain: 0, pressure: 6.1, soilCO2: 14, years, season: null, sunlight: 0, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
       field: { method: 'none', strength: 0, shieldTesla: 0, tilt: 0, toward: 0, flipped: false }, ...change,
     })
   const full = run(0)

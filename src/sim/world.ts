@@ -18,7 +18,8 @@ import type { Strike } from './crater.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
 import { BANDS, GROUND, ICY, MOMENTS, frostLines, frostPoint, frostYear, nearestMoment, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
-import { NO_SNOW, dryOut, type Body, type Snow } from './vapor.ts'
+import type { RiverFacts } from './rivers.ts'
+import { NO_SNOW, dryOut, mostEvaporation, type Body, type Snow, type Weather } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
 export const POLAR_CO2 = 6
@@ -51,6 +52,8 @@ export interface Controls extends Warming {
   sea: number | 'meltwater'
   /** Sandbox: share of dry land with plants, 0 to 1. */
   plants: number
+  /** Sandbox: rain that runs off the land, in millimetres a year. */
+  rain: number
   /** Meteor strikes, oldest first. */
   strikes: readonly Strike[]
 }
@@ -76,6 +79,8 @@ export interface World {
   liquidLakes: number
   /** Water that evaporated and fell again as snow. Its depth goes by the yearly average in `before`. */
   snow: Snow
+  /** Null when nothing flows. Lags behind the rest, because it takes a second or so to work out. */
+  rivers: RiverFacts | null
   /** Seasonal push on temperature in each band of latitude: for the time shown, and for the warmest month. */
   push: Float64Array
   warmest: Float64Array
@@ -141,7 +146,7 @@ function lakesAt(planet: Planet) {
 }
 
 /** Lets the water evaporate and snow out for some years, and lowers the sea and lakes to match. */
-function weather(planet: Planet, c: Controls, climate: Climate, pressure: number, { seaLevel, sea, lakes }: Water): Snow {
+function weather(planet: Planet, c: Controls, climate: Climate, pressure: number, { seaLevel, sea, lakes }: Water): Weather {
   const { ground, reach } = spotsOf(planet, c.melt)
   const warmth = (lat: number, height: number) => temperatureAt(climate, lat, height, ICY)
   const bodies: Body[] = lakes.map((lake) => ({
@@ -228,12 +233,20 @@ export function simulate(planet: Planet, c: Controls): World {
   const dose = cosmicDose(pressure) * cosmicRayShare(c.field)
   planet.setStrikes(c.strikes)
   const before = climateFor(firstPressure, c)
-  let snow = NO_SNOW
+  let weathered: Weather | null = null
   const water = planet.apply({
     melt: c.melt,
     sea: realistic ? 'meltwater' : c.sea,
-    dry: realistic && c.years > 0 ? (water) => (snow = weather(planet, c, before, firstPressure, water)) : undefined,
+    dry: realistic ? (water) => (weathered = weather(planet, c, before, firstPressure, water)) : undefined,
   })
+  const { snow, runoff, loss } = (weathered as Weather | null) ?? { snow: NO_SNOW, runoff: null, loss: null }
+  if (realistic) {
+    const flows = runoff?.some((metres) => metres > 0)
+    planet.setRain(flows ? { climate: before, runoff: runoff!, loss: loss! } : null, [c.soilCO2, c.sunlight, c.gas, c.melt, c.years, runoff?.reduce((a, b) => a + b)].join())
+  } else {
+    const lost = mostEvaporation(c.sunlight)
+    planet.setRain(c.rain > 0 ? { runoff: c.rain / 1000, loss: lost } : null, [c.rain, lost].join())
+  }
   const { ground, ice, reach } = spotsOf(planet, c.melt)
   const lake = lakesAt(planet)
   const snowy = SPOTS.map(({ lat }, i) => snow.at(lat, temperatureAt(before, lat, ground[i], ICY)) >= THIN_SNOW)
@@ -304,6 +317,7 @@ export function simulate(planet: Planet, c: Controls): World {
     seaState,
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     snow,
+    rivers: planet.rivers?.facts ?? null,
     push,
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),
     frost,

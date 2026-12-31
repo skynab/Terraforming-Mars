@@ -26,10 +26,11 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Atmosphere | Sets pressure, which changes temperature, haze, sky color and whether liquid water is stable. |
 | Polar melt | Shrinks the caps and releases water and CO2. |
 | Sea level | Fills terrain below the chosen height, but only where the sea can flow. Shows water volume and percent of surface covered. |
+| Rain | Makes rivers that run downhill, fill hollows and reach the sea or dry up. In Realistic mode, melting snow does this instead. |
 | Vegetation | Grows where temperature, pressure, water and elevation allow. Cosmic radiation is shown but does not limit plants, which tolerate far more than Mars has. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
 | Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
-| Later ideas | Dust storms, rivers, colony sites. |
+| Later ideas | Dust storms, colony sites. |
 
 **Two modes:** in *Sandbox*, every slider is independent. In *Realistic*, controls affect each other and are limited by known resources. The climate model is simplified, and the site should say so.
 
@@ -182,7 +183,30 @@ Lakes and sea lose depth, not a share of their volume, so shallow water goes fir
 
 - **The general idea is established:** climate models of early Mars also move ice to [cold high ground](https://arxiv.org/pdf/1207.3993).
 - **Speeds are rough.** The model has no day and night, and evaporation is strongest around noon, so water could go faster.
-- **Left out:** rain, clouds, snow raising the ground, and air growing colder as it thins. Ice that has not been melted with the slider stays where it is.
+- **Left out:** rain on ground that stays above freezing, clouds, snow raising the ground, and air growing colder as it thins. Ice that has not been melted with the slider stays where it is.
+
+## Rivers
+
+Water that runs off the land flows down the steepest way into hollows. Each hollow holds a lake that grows until it loses as much to the air as runs in. If the hollow is full before that, the rest spills over and flows on, until it reaches the sea, a lake or a hollow that can hold it.
+
+| Where the water comes from | |
+|---|---|
+| Sandbox | *Rain that runs off* gives all land the same amount, however cold it is. Hollows lose 0.83 m of water a year, or more with mirrors. |
+| Realistic | Snow that falls and melts again each summer, from the evaporation model above. Hollows lose what that model gives for their temperature. |
+
+**Check against real valleys:** the simulation knows only the shape of the ground. With rain of 160 mm a year, lakes lose about 5 times what runs off the same area, which is the typical value [Matsubara et al. 2011](https://ui.adsabs.harvard.edu/abs/2011JGRE..116.4001M/abstract) found for old lake basins on Mars. We looked for rivers of at least 100 m³/s within 20 km of the centre of each [named valley](https://en.wikipedia.org/wiki/List_of_valles_on_Mars):
+
+| Named valleys | With a river | Random places at the same latitudes |
+|---|---|---|
+| All 150 | 26% | 10% |
+| 78 that are at least 200 km long | 35% | 10% |
+| 27 that are at least 500 km long | 44% | 10% |
+
+The river in Nirgal Vallis follows its bends, and Ma'adim Vallis drains into Gusev crater. Many named valleys were not made by rain, and craters have since cut many others off, so a perfect match is not expected.
+
+- **Drawing:** rivers are drawn wider than life, and from afar only the largest are shown. The smallest carry 10 m³/s. In Realistic mode they are pale where the ground is frozen in the season shown, but their flow is always the yearly average.
+- **Grid:** cells of 9 km, each at the height of its lowest part. The answer takes about a second, in the background.
+- **Left out:** the lakes in hollows along the way are not drawn, and in Realistic mode their water is not taken from the sea. Rivers do not dig valleys, soak into the ground or dry up on the way.
 
 ## Phases
 

@@ -1,6 +1,7 @@
 import type { HeightField, Heightmap } from '../data/heightmap.ts'
 import type { Strike } from './crater.ts'
 import { NO_LAKE } from './lakes.ts'
+import { flowOf, type Rivers } from './rivers.ts'
 
 /** Ice thickness is stored for latitudes within this many degrees of each pole. */
 export const ICE_BAND_DEG = 20
@@ -46,6 +47,11 @@ export class MarsMap implements HeightField {
   /** Goes up whenever `lakes` changes. */
   lakesVersion = 0
   private lakeChanges: Span = NOTHING
+
+  /** On a grid with half as many rows and columns. Null when nothing flows. */
+  rivers: Rivers | null = null
+  /** Goes up whenever `rivers` changes. */
+  riversVersion = 0
 
   constructor(base: Heightmap, ice: Int16Array) {
     this.base = base
@@ -108,6 +114,17 @@ export class MarsMap implements HeightField {
   waterAt(lon: number, lat: number): number {
     if (this.reachAt(lon, lat) < this.seaLevel) return this.seaLevel
     return this.lakesOn ? this.lakeAt(lon, lat) : -Infinity
+  }
+
+  /** Flow of the river that passes here, in cubic metres a second, or 0. */
+  riverAt(lon: number, lat: number): number {
+    if (!this.rivers) return 0
+    const { cells } = this.rivers
+    const [width, height] = [this.base.width / 2, this.base.height / 2]
+    const col = Math.floor((((lon / (2 * Math.PI) + 0.5) % 1) + 1) % 1 * width)
+    const row = Math.min(height - 1, Math.max(0, Math.floor((0.5 - lat / Math.PI) * height)))
+    const size = cells[row * width + col] >> 5
+    return size === 0 ? 0 : flowOf(size)
   }
 
   /** Height of the land, including any ice still on it. */

@@ -36,6 +36,7 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('melt', round(s.melt, 2), '0')
   add('sea', s.seaLevel, DEFAULTS.seaLevel)
   add('icewater', s.meltwaterOnly ? 1 : 0, 0)
+  add('rain', s.rain, 0)
   add('air', s.pressure, DEFAULTS.pressure)
   add('co2', s.soilCO2, 0)
   add('years', s.years, 0)
@@ -141,6 +142,7 @@ export function decode(text: string): Shared {
       melt: number('melt', 0, 0, 1),
       seaLevel: number('sea', DEFAULTS.seaLevel, DRY_LEVEL, 4000),
       meltwaterOnly: flag('icewater'),
+      rain: number('rain', 0, 0, 1000),
       pressure: number('air', DEFAULTS.pressure, 6.1, 3000),
       soilCO2: number('co2', 0, 0, SOIL_CO2),
       years: number('years', 0, 0, 4e9),

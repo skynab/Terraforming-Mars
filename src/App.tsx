@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls } from './Tools.tsx'
-import { degrees, metres } from './format.ts'
+import { degrees, metres, flow } from './format.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
 import { ELEVATION_STOPS, TEMPERATURE_STOPS } from './globe/shaders.ts'
@@ -434,6 +434,7 @@ export function App() {
             <>
               <strong>{metres(reading.elevation)}</strong>
               {reading.depth > 0 && <span>{metres(reading.depth)} under water</span>}
+              {reading.depth === 0 && reading.river > 0 && <span>River, about {flow(reading.river)}</span>}
               {reading.snow >= THIN_SNOW && <span>{metres(Math.max(1, reading.snow))} of new snow</span>}
               {reading.depth === 0 && reading.ice >= 5 && <span>{metres(reading.ice)} of ice</span>}
               <span>{degrees(reading.latDeg, 'N', 'S')}</span>

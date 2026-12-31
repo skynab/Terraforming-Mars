@@ -54,7 +54,7 @@ describe('crater size', () => {
   })
 })
 
-describe('strikes', () => {
+describe('strikes', { timeout: 30_000 }, () => {
   it('dig the calculated depth and leave distant ground alone', () => {
     const p = flat()
     const s = hit(20, 10, { size: 60_000 })

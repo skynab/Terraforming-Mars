@@ -34,7 +34,7 @@ const planet = new Planet(
 )
 const run = (change: Partial<Controls> = {}) =>
   simulate(planet, {
-    mode: 'realistic', field: none, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
+    mode: 'realistic', rain: 0, field: none, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
   })
 
 describe('magnetic poles', () => {
@@ -165,9 +165,9 @@ describe('modes', () => {
     expect(other.plants.coverage).toBeCloseTo(cold.plants.coverage, 2)
   })
   it('sandbox plants cover the chosen share of dry land', () => {
-    const land = 1 - run({ mode: 'sandbox', melt: 1 }).water.coverage
+    const land = 1 - run({ mode: 'sandbox', rain: 0, melt: 1 }).water.coverage
     for (const plants of [0, 0.25, 0.5, 1]) {
-      const { coverage } = run({ mode: 'sandbox', melt: 1, plants }).plants
+      const { coverage } = run({ mode: 'sandbox', rain: 0, melt: 1, plants }).plants
       expect(Math.abs(coverage - land * plants)).toBeLessThan(0.02)
     }
   })
