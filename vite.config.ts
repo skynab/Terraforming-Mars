@@ -6,5 +6,5 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   // Minifying drops the libraries' license notices, which must ship with them.
-  build: { license: { fileName: 'licenses/libraries.md' } },
+  build: { license: { fileName: 'licenses/libraries.txt' } },
 })

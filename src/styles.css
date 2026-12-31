@@ -156,6 +156,25 @@ footer {
 }
 .reading { display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; }
 footer a { color: var(--muted); font-size: 13px; }
+.sources { display: flex; gap: 12px; align-items: center; }
+.quiet, .quiet:hover { min-height: 0; padding: 4px; background: none; border: 0; font-size: 12px; color: var(--muted); opacity: 0.7; }
+.quiet:hover, .quiet:focus-visible { opacity: 1; }
+dialog {
+  width: min(340px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow-y: auto;
+  color: var(--text);
+  background: #181412;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog > div { padding: 16px; }
+dialog h2 { margin: 0; font-size: 18px; }
+dialog h3 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
+dialog ul { margin: 0; padding-left: 18px; font-size: 13px; }
+dialog .note { margin: 12px 0; }
 
 /* Bigger targets for fingers, and text large enough that iPhones do not zoom in. */
 @media (pointer: coarse) {
@@ -167,6 +186,7 @@ footer a { color: var(--muted); font-size: 13px; }
   .check input { width: 20px; height: 20px; }
   summary { padding: 11px 0; }
   .about .info { width: 36px; height: 36px; font-size: 18px; }
+  .quiet, .quiet:hover { min-height: 36px; padding: 4px 8px; }
   .zoom button { width: 46px; height: 46px; }
 }
 

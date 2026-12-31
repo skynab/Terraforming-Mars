@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Credits } from './Credits.tsx'
 import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls } from './Tools.tsx'
 import { degrees, metres, flow, percent } from './format.ts'
 import { DEG } from './globe/geo.ts'
@@ -488,9 +489,12 @@ export function App() {
           )}
           {status === 'sharpening' && <span>Loading detail…</span>}
         </div>
-        <a href="https://astrogeology.usgs.gov/search/map/mars_mgs_mola_dem_463m">
-          Elevation: NASA MOLA / USGS
-        </a>
+        <div className="sources">
+          <a href="https://astrogeology.usgs.gov/search/map/mars_mgs_mola_dem_463m">
+            Elevation: NASA MOLA / USGS
+          </a>
+          <Credits />
+        </div>
       </footer>
     </>
   )

@@ -45,7 +45,7 @@ One-time setup: in the repository on GitHub, open **Settings > Pages** and set *
 
 ## Licenses
 
-The code is under the BSD 3-Clause license in [LICENSE](LICENSE). The site includes React and three.js, and shader noise after Inigo Quilez, all under the MIT License. The build puts their notices in `dist/licenses/`.
+The code is under the BSD 3-Clause license in [LICENSE](LICENSE). The site includes React and three.js, and shader noise after Inigo Quilez, all under the MIT License. The build puts their notices in `dist/licenses/`, and *Credits* at the bottom of the site lists the libraries and tools.
 
 Elevation data: NASA Mars Global Surveyor MOLA, via USGS Astrogeology, which lists it as CC0 (public domain).
 
