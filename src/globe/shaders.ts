@@ -298,6 +298,7 @@ float seasonal(float average, float push) {
   return t;
 }
 
+// Value noise after Inigo Quilez, MIT License: see licenses/noise.txt.
 float hash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;

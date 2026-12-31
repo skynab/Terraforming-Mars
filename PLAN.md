@@ -268,4 +268,4 @@ Phases 1–3 make a usable first release.
 - **Limited resources:** a [2018 study](https://lasp.colorado.edu/maven/files/2018/08/Inventory-of-CO2-available-for-terraforming-Mars.pdf) found too little CO2 left on Mars to thicken the atmosphere substantially. Realistic mode must reflect that.
 - **All at once:** meltwater is placed as if all the ice melted in one go, and only then starts to dry up. Slow melting and soaking into the ground are left out.
 - **Distortion:** the flat map stretches the poles. Regions do not, so polar places open as regions from the flat map.
-- **Data terms:** USGS lists use constraints as "None", but no explicit license was found. Check its policy before launch and keep the credit on the page.
+- **Data terms:** USGS lists the elevation map as CC0 (public domain) with no use constraints. Keep the credit on the page anyway.
