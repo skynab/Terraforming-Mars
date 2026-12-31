@@ -169,6 +169,7 @@ dialog {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+dialog.wide { width: min(520px, calc(100vw - 32px)); }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 dialog > div { padding: 16px; }
 dialog h2 { margin: 0; font-size: 18px; }

@@ -61,7 +61,7 @@ const Questions = ({ entries }: { entries: Entry[] }) =>
   ))
 
 export const Faq = () => (
-  <Popup title="FAQ">
+  <Popup title="FAQ" wide>
     <h3>Using the map</h3>
     <Questions entries={APP} />
     <h3>About Mars</h3>

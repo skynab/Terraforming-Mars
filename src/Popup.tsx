@@ -1,7 +1,7 @@
 import { useId, useRef, type ReactNode } from 'react'
 
 /** A quiet button that opens a small window over the map. */
-export function Popup({ title, children }: { title: string; children: ReactNode }) {
+export function Popup({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   return (
@@ -11,6 +11,7 @@ export function Popup({ title, children }: { title: string; children: ReactNode 
       </button>
       <dialog
         ref={dialog}
+        className={wide ? 'wide' : undefined}
         aria-labelledby={heading}
         // The inner div fills the dialog, so only a click outside lands on the dialog itself.
         onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
