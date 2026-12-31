@@ -106,7 +106,17 @@ summary { padding: 8px 0; font-weight: 600; cursor: pointer; }
   border-color: #fff;
 }
 .pole.south { background: #1f5fbf; }
-.pole[hidden] { display: none; }
+.colony {
+  position: absolute;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50% 50% 3px 3px;
+  background: #9edcff;
+  border: 2px solid #0d2230;
+}
+.pole[hidden], .colony[hidden] { display: none; }
 .swatch { display: inline-block; width: 28px; height: 12px; border-radius: 3px; vertical-align: middle; }
 dl { margin: 0; display: grid; gap: 2px; font-size: 13px; }
 dl div { display: flex; justify-content: space-between; gap: 8px; }

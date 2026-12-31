@@ -14,13 +14,15 @@ import {
   type WaterState,
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
+import type { LonLat } from '../globe/geo.ts'
+import { around, asIfWarmer, drynessAt, type Colonies, type ColonyFacts } from './colony.ts'
 import type { Strike } from './crater.ts'
 import { CLEAR, NO_SHIFT, stormFor, type Storm } from './dust.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
 import { BANDS, GROUND, ICY, MOMENTS, frostLines, frostPoint, frostYear, nearestMoment, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
 import type { RiverFacts } from './rivers.ts'
-import { NO_SNOW, dryOut, mostEvaporation, type Body, type Snow, type Weather } from './vapor.ts'
+import { NO_SNOW, dryOut, mostEvaporation, refill, type Body, type Snow, type Spot, type Weather } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
 export const POLAR_CO2 = 6
@@ -59,6 +61,9 @@ export interface Controls extends Warming {
   rain: number
   /** Meteor strikes, oldest first. */
   strikes: readonly Strike[]
+  colonies: readonly LonLat[]
+  /** Share of the moisture that colonies draw out of the air around them, 0 to 1. */
+  moisture: number
 }
 
 export interface World {
@@ -84,6 +89,8 @@ export interface World {
   snow: Snow
   /** Null when nothing flows. Lags behind the rest, because it takes a second or so to work out. */
   rivers: RiverFacts | null
+  /** Null without colonies. */
+  colonies: ColonyFacts | null
   /** Null on an ordinary day. */
   storm: Storm | null
   /** Seasonal push on temperature in each band of latitude: for the time shown, and for the warmest month. */
@@ -172,6 +179,26 @@ function weather(planet: Planet, c: Controls, climate: Climate, pressure: number
   return dryOut(bodies, land, MARS_AREA_KM2 / SPOTS.length, { pressure, sunlight: c.sunlight, mean: climate.mean }, c.years)
 }
 
+/**
+ * Water in the air when it has settled between all the water and ice there is
+ * now and the coldest ground, in kg/m³.
+ */
+function vaporNow(climate: Climate, pressure: number, sunlight: number, ground: Float32Array, wet: (i: number) => number | null) {
+  const land: Spot[] = []
+  const surface: Body['surface'] = []
+  SPOTS.forEach(({ lat }, i) => {
+    const level = wet(i)
+    const spot = { lat, temperature: temperatureAt(climate, lat, level ?? ground[i], ICY) }
+    if (level === null) land.push(spot)
+    else surface.push({ ...spot, share: 1 })
+  })
+  if (!surface.length) return 0
+  for (const spot of surface) spot.share = 1 / surface.length
+  const each = MARS_AREA_KM2 / SPOTS.length
+  const body = { surface, areaKm2: () => surface.length * each, lower: () => 0 }
+  return dryOut([body], land, each, { pressure, sunlight, mean: climate.mean }, 0).vapor
+}
+
 const NO_FROST = { frostLines: new Float64Array(BANDS), frostSlopes: new Float64Array(BANDS) }
 
 /** Straight lines through the frost lines of low and high ground. */
@@ -255,16 +282,19 @@ export function simulate(planet: Planet, c: Controls): World {
     dry: realistic ? (water) => (weathered = weather(planet, c, before, firstPressure, water)) : undefined,
   })
   const { snow, runoff, loss } = (weathered as Weather | null) ?? { snow: NO_SNOW, runoff: null, loss: null }
+  const dry = c.colonies.filter(({ lon, lat }) => planet.waterAt(lon, lat) <= planet.ground(lon, lat))
+  const colonies: Colonies | null = dry.length && c.moisture > 0 ? { sites: dry, draw: c.moisture } : null
   if (realistic) {
     const flows = runoff?.some((metres) => metres > 0)
-    planet.setRain(flows ? { climate: before, runoff: runoff!, loss: loss! } : null, [c.soilCO2, c.sunlight, c.gas, c.melt, c.years, runoff?.reduce((a, b) => a + b)].join())
+    planet.setRain(flows ? { climate: before, runoff: runoff!, loss: loss! } : null, [c.soilCO2, c.sunlight, c.gas, c.melt, c.years, runoff?.reduce((a, b) => a + b)].join(), colonies)
   } else {
     const lost = mostEvaporation(c.sunlight)
-    planet.setRain(c.rain > 0 ? { runoff: c.rain / 1000, loss: lost } : null, [c.rain, lost].join())
+    planet.setRain(c.rain > 0 ? { runoff: c.rain / 1000, loss: lost } : null, [c.rain, lost].join(), colonies)
   }
   const { ground, ice, reach } = spotsOf(planet, c.melt)
   const lake = lakesAt(planet)
-  const snowy = SPOTS.map(({ lat }, i) => snow.at(lat, temperatureAt(before, lat, ground[i], ICY)) >= THIN_SNOW)
+  const dryness = SPOTS.map((spot) => (colonies ? drynessAt(colonies, spot) : 0))
+  const snowy = SPOTS.map(({ lat }, i) => snow.at(lat, asIfWarmer(temperatureAt(before, lat, ground[i], ICY), dryness[i])) >= THIN_SNOW)
 
   const season = c.season === null ? 'average' : (c.season * Math.PI) / 180
   const push = seasonPush(season, pressure, c.sunlight)
@@ -318,7 +348,21 @@ export function simulate(planet: Planet, c: Controls): World {
     const covered = Math.round(sorted.length * c.plants)
     minTemperature = covered === 0 ? Infinity : (sorted[sorted.length - covered - 1] ?? 0)
   }
-  const growing = land.filter((i) => warmth(i) > minTemperature && ground[i] < maxHeight).length
+  // Plants thin out as the air dries.
+  const growing = land.reduce((sum, i) => sum + (warmth(i) > minTemperature && ground[i] < maxHeight ? 1 - dryness[i] : 0), 0)
+
+  let vapor = 0
+  let perDay = 0
+  if (c.colonies.length) {
+    vapor = vaporNow(climate, pressure, c.sunlight, ground, (i) =>
+      ground[i] < water.seaLevel && reach[i] < water.seaLevel ? water.seaLevel
+      : planet.lakesOn && ground[i] < lake[i] ? lake[i]
+      : ice[i] >= 5 || snowy[i] ? ground[i] : null)
+    if (colonies) {
+      const metres = around(colonies, (missing) => refill(vapor * missing, c.sunlight))
+      perDay = (metres * 1000) / 365.25
+    }
+  }
 
   return {
     water,
@@ -333,6 +377,7 @@ export function simulate(planet: Planet, c: Controls): World {
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     snow,
     rivers: planet.rivers?.facts ?? null,
+    colonies: c.colonies.length ? { sites: dry, draw: c.moisture, drowned: c.colonies.length - dry.length, vapor, perDay } : null,
     storm: stormOf(c, climate, pressure),
     push,
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),

@@ -30,6 +30,7 @@ import {
 } from 'three'
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { skyColor, temperatureAt } from '../sim/climate.ts'
+import { MAX_COLONIES, asIfWarmer, drynessAt, edgeOf } from '../sim/colony.ts'
 import { NO_SHIFT } from '../sim/dust.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import { BANDS, ICY, frostLog } from '../sim/seasons.ts'
@@ -57,12 +58,17 @@ export type ViewKind = 'globe' | 'map' | 'region'
 
 export type ColorMode = 'natural' | 'elevation' | 'temperature'
 
+type Label = [text: string, title: string, className: string, at: LonLat]
+
+/** Things that a click can place. */
+export type Aim = 'strike' | 'colony'
+
 export interface ViewState {
   kind: ViewKind
   /** True while the user is drawing an area to open. */
   selecting: boolean
-  /** True while clicks drop meteors. */
-  aiming: boolean
+  /** What clicks on the map do, if anything. */
+  aiming: Aim | null
   region: { lonDeg: number; latDeg: number; widthKm: number } | null
 }
 
@@ -105,6 +111,8 @@ export interface Reading {
   river: number
   /** Thickness of water that fell as snow, in metres of ice. */
   snow: number
+  /** Share of the air's moisture that colonies have taken, 0 to 1. */
+  dryness: number
 }
 
 /** Draws the planet. Knows nothing about React or the control panel. */
@@ -113,6 +121,7 @@ export class Globe {
   onReading: (reading: Reading | null) => void = () => {}
   onView: (view: ViewState) => void = () => {}
   onStrike: (at: LonLat) => void = () => {}
+  onColony: (at: LonLat) => void = () => {}
   /** Called when the view has stopped moving. */
   onSettle: () => void = () => {}
 
@@ -169,9 +178,11 @@ export class Globe {
   private unroll = 0
   private selecting = false
   private selectionCentre: LonLat | null = null
-  private aiming = false
+  private aiming: Aim | null = null
   /** Radius of the crater the next strike would make, in Mars radii. */
   private aimRadius = 0
+  /** Radius of the ring around a colony, in Mars radii. */
+  private colonyRing = 0
   private press: { x: number; y: number } | null = null
   private blastStart: number | null = null
   private terrainVersion = -1
@@ -225,6 +236,9 @@ export class Globe {
         uBase: { value: 0 },
         uSelection: { value: new Vector3() },
         uAim: { value: new Vector3() },
+        uColonies: { value: 0 },
+        uColony: { value: new Float32Array(MAX_COLONIES * 3) },
+        uDraw: { value: new Vector2() },
         uBlast: { value: new Vector4() },
         uIce: { value: null },
         uIceRows: { value: 0 },
@@ -280,14 +294,14 @@ export class Globe {
         const from = this.press
         this.press = null
         if (!this.aiming || !from) return
-        if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < CLICK_SLOP) this.strike(this.pick())
+        if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < CLICK_SLOP) this.act(this.pick())
       },
       { signal },
     )
     canvas.addEventListener(
       'keydown',
       (e) => {
-        if (this.aiming && e.key === 'Enter' && !e.repeat) this.strike(this.target())
+        if (this.aiming && e.key === 'Enter' && !e.repeat) this.act(this.target())
       },
       { signal },
     )
@@ -520,20 +534,25 @@ export class Globe {
     const axis = direction(poles.north)
     u.uAurora.value.set(axis.x, axis.y, axis.z, hasPoles && pressure > 0.1 ? auroraAngle(field.strength) : 0)
     this.magnetosphere.setField(field)
-    this.setLabels(
-      hasPoles
-        ? [
+    const { colonies } = world
+    u.uColonies.value = colonies?.sites.length ?? 0
+    u.uColony.value.set(colonies?.sites.flatMap((site) => [...direction(site)]) ?? [])
+    u.uDraw.value.set(colonies?.draw ?? 0, colonies ? edgeOf(colonies.draw) / MARS_RADIUS_M : 0)
+    this.setLabels([
+      ...(colonies?.sites ?? []).map((at, i): Label => ['', `Colony ${i + 1}`, 'colony', at]),
+      ...(hasPoles
+        ? ([
             ['N', 'Magnetic north pole', 'pole north', poles.north],
             ['S', 'Magnetic south pole', 'pole south', poles.south],
             ['', 'Geographic north pole', 'pole', { lon: 0, lat: Math.PI / 2 }],
             ['', 'Geographic south pole', 'pole', { lon: 0, lat: -Math.PI / 2 }],
-          ]
-        : [],
-    )
+          ] as Label[])
+        : []),
+    ])
     this.refreshPlanet()
   }
 
-  private setLabels(labels: [text: string, title: string, className: string, at: LonLat][]) {
+  private setLabels(labels: Label[]) {
     this.labelLayer.replaceChildren()
     this.labels.length = 0
     for (const [text, title, className, at] of labels) {
@@ -634,14 +653,14 @@ export class Globe {
 
   setSelecting(on: boolean) {
     this.selecting = on && !this.region
-    if (on) this.aiming = false
+    if (on) this.aiming = null
     this.changed()
   }
 
-  /** While on, a click drops a meteor and a ring shows the crater's size. */
-  setAiming(on: boolean) {
-    this.aiming = on
-    if (on) this.selecting = false
+  /** While set, a click places something and a ring shows how far it reaches. */
+  setAiming(aim: Aim | null) {
+    this.aiming = aim
+    if (aim) this.selecting = false
     this.changed()
   }
 
@@ -657,8 +676,17 @@ export class Globe {
     return this.region ? this.region.toLonLat(x, y) : { lon: x, lat: y }
   }
 
-  private strike(at: LonLat | null) {
-    if (!at) return
+  setColonyRing(metres: number) {
+    this.colonyRing = metres / MARS_RADIUS_M
+    this.invalidate()
+  }
+
+  private act(at: LonLat | null) {
+    if (!at || !this.map) return
+    if (this.aiming === 'colony') {
+      if (this.map.waterAt(at.lon, at.lat) <= this.map.ground(at.lon, at.lat)) this.onColony(at)
+      return
+    }
     this.material.uniforms.uBlast.value.set(at.lon, at.lat, this.aimRadius, 0)
     this.blastStart = performance.now()
     this.onStrike(at)
@@ -811,7 +839,7 @@ export class Globe {
     this.magnetosphere.update(this.whole.centreLon, instant ? 0 : time / 1000)
     const under = this.pick()
     const aim = this.aiming ? (this.pointer ? under : this.target()) : null
-    if (aim) this.material.uniforms.uAim.value.set(aim.lon, aim.lat, this.aimRadius)
+    if (aim) this.material.uniforms.uAim.value.set(aim.lon, aim.lat, Math.max(1e-6, this.aiming === 'colony' ? this.colonyRing : this.aimRadius))
     else this.material.uniforms.uAim.value.z = 0
     const blasting = this.stepBlast(instant)
     this.renderer.render(this.scene, this.camera)
@@ -979,9 +1007,11 @@ export class Globe {
   private updateReading(map: MarsMap, hit: LonLat | null) {
     if (!this.pointer) return
     const { world } = this
+    const dryness = hit && world?.colonies ? drynessAt(world.colonies, hit) : 0
     this.onReading(
       hit && {
-        snow: world?.snow.at(hit.lat, temperatureAt(world.before, hit.lat, map.sample(hit.lon, hit.lat), ICY)) ?? 0,
+        snow: world?.snow.at(hit.lat, asIfWarmer(temperatureAt(world.before, hit.lat, map.sample(hit.lon, hit.lat), ICY), dryness)) ?? 0,
+        dryness,
         lonDeg: hit.lon / DEG,
         latDeg: hit.lat / DEG,
         elevation: this.groundAt(hit.lon, hit.lat),

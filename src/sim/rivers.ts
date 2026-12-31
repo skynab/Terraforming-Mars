@@ -4,6 +4,7 @@
  * the rest spills over and flows on, until it reaches standing water or a
  * hollow that can hold it.
  */
+import { asIfWarmer, drynessAt, type Colonies } from './colony.ts'
 import { temperatureAt, type Climate } from './climate.ts'
 import { Heap } from './lakes.ts'
 import { ICY } from './seasons.ts'
@@ -326,6 +327,8 @@ export interface RiverTask extends Pick<Basin, 'heights' | 'width' | 'areas' | '
   corners: Uint8Array
   /** The same runoff and lake loss everywhere, or a table. In metres a year. */
   rain: { runoff: number; loss: number } | Melting
+  /** Colonies that dry the air, so that less falls around them. */
+  colonies: Colonies | null
 }
 
 export interface RiverFacts {
@@ -361,22 +364,33 @@ export function sizeSteps(width: number, height: number) {
   return steps
 }
 
-export function solveRivers({ heights, width, areas, water, corners, rain }: RiverTask): Rivers {
+export function solveRivers({ heights, width, areas, water, corners, rain, colonies }: RiverTask): Rivers {
   const n = heights.length
   const height = n / width
   const runoff = new Float32Array(n)
   const loss = new Float32Array(n)
+  const dryness = (lat: number, col: number) =>
+    colonies ? drynessAt(colonies, { lat, lon: ((col + 0.5) / width - 0.5) * 2 * Math.PI }) : 0
   if ('climate' in rain) {
     for (let row = 0, i = 0; row < height; row++) {
       const lat = (0.5 - (row + 0.5) / height) * Math.PI
       for (let col = 0; col < width; col++, i++) {
-        const k = classOf({ lat, temperature: temperatureAt(rain.climate, lat, heights[i], ICY) })
-        runoff[i] = rain.runoff[k]
+        const temperature = temperatureAt(rain.climate, lat, heights[i], ICY)
+        const k = classOf({ lat, temperature })
+        const dry = dryness(lat, col)
+        // Snow falls less, and what does fall is all that can melt.
+        runoff[i] = dry === 0 ? rain.runoff[k] : Math.min(rain.runoff[k], rain.runoff[classOf({ lat, temperature: asIfWarmer(temperature, dry) })])
         loss[i] = rain.loss[k]
       }
     }
   } else {
     runoff.fill(rain.runoff)
+    if (colonies) {
+      for (let row = 0, i = 0; row < height; row++) {
+        const lat = (0.5 - (row + 0.5) / height) * Math.PI
+        for (let col = 0; col < width; col++, i++) runoff[i] *= 1 - dryness(lat, col)
+      }
+    }
     loss.fill(rain.loss)
   }
   const { next, flow, runoff: total, toWater } = drain({ heights, width, areas, water, runoff, loss })

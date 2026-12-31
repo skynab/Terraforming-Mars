@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import * as format from './format.ts'
 import { DEG } from './globe/geo.ts'
+import type { Aim } from './globe/globe.ts'
 import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor, temperatureAt } from './sim/climate.ts'
+import { MAX_COLONIES, NEEDED, type ColonyFacts } from './sim/colony.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import { CLEAR, MOST_DUST } from './sim/dust.ts'
@@ -31,6 +33,8 @@ export const DEFAULTS: Settings = {
   rain: 0,
   dust: CLEAR,
   strikes: [],
+  colonies: [],
+  moisture: 0.3,
 }
 
 export const DEFAULT_IMPACT: Impact = { material: 'rock', size: 10_000, speed: 10_000, angle: 45, from: 270 }
@@ -130,6 +134,14 @@ const riverRows = ({ runoffKm3, reaches, largest }: RiverFacts): [string, string
     : []),
 ]
 
+const colonyRows = ({ sites, drowned, vapor, perDay }: ColonyFacts): [string, string][] => [
+  ['Colonies', String(sites.length + drowned)],
+  ...(drowned ? ([['Under water', String(drowned)]] as [string, string][]) : []),
+  ['Water in the air', format.dampness(vapor)],
+  ['Water a day, at most', format.tonnes(perDay)],
+  ['Enough water for', format.people(perDay / NEEDED)],
+]
+
 const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
 
 const lakeRows = (km3: number, lake: LakeInfo, liquid: number): [string, string][] => [
@@ -144,11 +156,11 @@ export function Tools(props: {
   disabled: boolean
   showField: boolean
   impact: Impact
-  aiming: boolean
+  aiming: Aim | null
   /** True once no more strikes can be added. */
   full: boolean
   onImpact: (impact: Impact) => void
-  onAim: (on: boolean) => void
+  onAim: (aim: Aim | null) => void
   onChange: (change: Partial<Settings>) => void
   onShowField: (on: boolean) => void
 }) {
@@ -489,9 +501,48 @@ export function Tools(props: {
         </p>
       </Tool>
 
+      <Tool title="Colonies" disabled={disabled}>
+        <button
+          aria-pressed={props.aiming === 'colony'}
+          disabled={s.colonies.length >= MAX_COLONIES}
+          onClick={() => props.onAim(props.aiming === 'colony' ? null : 'colony')}
+        >
+          {props.aiming === 'colony' ? 'Stop placing' : 'Place colonies'}
+        </button>
+        <Slider
+          label="Moisture drawn from the air"
+          shown={`${Math.round(s.moisture * 100)}%`}
+          min={0}
+          max={100}
+          value={Math.round(s.moisture * 100)}
+          onChange={(v) => onChange({ moisture: v / 100 })}
+        />
+        {w?.colonies && <Facts rows={colonyRows(w.colonies)} />}
+        <div className="pair">
+          <button
+            disabled={!s.colonies.length}
+            onClick={() => onChange({ colonies: s.colonies.slice(0, -1) })}
+          >
+            Undo last
+          </button>
+          <button disabled={!s.colonies.length} onClick={() => onChange({ colonies: [] })}>
+            Remove all
+          </button>
+        </div>
+        <p className="note">
+          {s.colonies.length >= MAX_COLONIES
+            ? 'That is the most colonies allowed. Undo some to add more.'
+            : 'Air dries out around each colony, inside the ring. Plants and new snow thin there, and rivers shrink.'}
+        </p>
+      </Tool>
+
       <Tool title="Meteor strikes" disabled={disabled}>
-        <button aria-pressed={props.aiming} disabled={props.full} onClick={() => props.onAim(!props.aiming)}>
-          {props.aiming ? 'Stop aiming' : 'Aim at Mars'}
+        <button
+          aria-pressed={props.aiming === 'strike'}
+          disabled={props.full}
+          onClick={() => props.onAim(props.aiming === 'strike' ? null : 'strike')}
+        >
+          {props.aiming === 'strike' ? 'Stop aiming' : 'Aim at Mars'}
         </button>
         <Slider
           label="Meteor size"

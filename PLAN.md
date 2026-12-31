@@ -31,7 +31,7 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
 | Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
 | Dust | Fills the air with dust, which dims sunlight, hides the ground and changes the temperature shown. See below. |
-| Later ideas | Colony sites. |
+| Colonies | Click dry land to place up to 12. A slider sets how much moisture they draw from the air around them. See below. |
 
 **Two modes:** in *Sandbox*, every slider is independent. In *Realistic*, controls affect each other and are limited by known resources. The climate model is simplified, and the site should say so.
 
@@ -231,6 +231,23 @@ How cold the dust is was adjusted to fit these storms, so this shows that the mo
 - **Only what is shown now:** storms last weeks to months. Ice, snow, seas, rivers, plants, frost and pressure stay as they were.
 - **Drawing:** the dust is drawn thinner than it would look, so that the largest landmarks can still be made out.
 - **Left out:** how storms start and spread, winds, and heating of the air above. The dust is the same everywhere.
+
+## Colonies
+
+Each colony takes a share of the moisture out of the air, set by *Moisture drawn from the air*. The air is driest at the colony and recovers with distance: at 300 km about a third of the effect is left. The ring marks where the air is still 10% drier. Colonies whose dry areas overlap share the same water.
+
+| Around a colony | |
+|---|---|
+| Plants | Thin out by the same share as the moisture. |
+| Rivers | In Sandbox, rain falls by that share. In Realistic mode, less snow falls and melts. |
+| New snow | Drier air has a lower frost point, so only colder ground keeps its snow. |
+
+**Water collected:** the most that ground, ice and wind could put back into the dried air, with the evaporation model above. The panel divides it by 100 litres a person a day, the most of the [50 to 100 the UN gives](https://www.un.org/global-issues/water), with no recycling. It says what the air holds, not what machines could catch: that would mean filtering air over hundreds of kilometres. [Real designs](https://en.wikipedia.org/wiki/WAVAR) are meant for small outposts.
+
+**Check:** for Mars today, the model settles at 1.7 mg of water in each cubic metre of air. Spacecraft measure [10 to 20 micrometres](https://en.wikipedia.org/wiki/Atmosphere_of_Mars) of water over the whole planet, which is 1 to 2 mg/m³ if it is spread through the lowest 10 km.
+
+- **Assumed, not measured:** the 300 km. It is roughly how far a layer of damp air 1 km deep travels before the ground has replaced its moisture.
+- **Left out:** the old polar ice, the sea and lakes do not shrink, and the snow total does not fall. Water that colonies use is not returned, and wind has no direction.
 
 ## Phases
 

@@ -2,6 +2,7 @@ import { DEFAULTS, DRY_LEVEL, type Settings } from './Tools.tsx'
 import { DEG } from './globe/geo.ts'
 import type { ColorMode, SavedView } from './globe/globe.ts'
 import type { Material, Strike } from './sim/crater.ts'
+import { MAX_COLONIES } from './sim/colony.ts'
 import { CLEAR, MOST_DUST } from './sim/dust.ts'
 import { MAX_GAS } from './sim/climate.ts'
 import { SOIL_CO2 } from './sim/world.ts'
@@ -59,6 +60,8 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
     ].join(','),
   )
   add('hits', hits.join('_'), '')
+  add('colonies', s.colonies.map(({ lon, lat }) => `${round(lon / DEG, 2)},${round(lat / DEG, 2)}`).join('_'), '')
+  add('moisture', round(s.moisture, 2), String(DEFAULTS.moisture))
   add('height', exaggeration, DEFAULT_EXAGGERATION)
   add('colors', colorMode, 'natural')
   add('showfield', showField ? 1 : 0, 0)
@@ -106,6 +109,16 @@ export function decode(text: string): Shared {
           melt: parse(p[7], 0, 0, 1),
         },
       ]
+    })
+
+  const colonies = (params.get('colonies') ?? '')
+    .split('_')
+    .filter(Boolean)
+    .slice(0, MAX_COLONIES)
+    .flatMap((site) => {
+      const p = site.split(',')
+      if (p.length !== 2 || p.some((v) => v === '' || !Number.isFinite(Number(v)))) return []
+      return [{ lon: parse(p[0], 0, -180, 180) * DEG, lat: parse(p[1], 0, -90, 90) * DEG }]
     })
 
   const viewParts = params.get('view')?.split(',')
@@ -162,6 +175,8 @@ export function decode(text: string): Shared {
         flipped: flag('flip'),
       },
       strikes,
+      colonies,
+      moisture: number('moisture', DEFAULTS.moisture, 0, 1),
     },
     exaggeration: Math.round(number('height', DEFAULT_EXAGGERATION, 1, 20)),
     colorMode: choice(params.get('colors'), COLORS, 'natural'),

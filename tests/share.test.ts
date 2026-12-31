@@ -8,12 +8,13 @@ const plain: Shared = { settings: DEFAULTS, exaggeration: 5, colorMode: 'natural
 const busy: Shared = {
   settings: {
     mode: 'realistic', melt: 0.37, seaLevel: -2510, meltwaterOnly: true, pressure: 640, soilCO2: 7.5,
-    season: 105, years: 2.1e9, sunlight: 0.35, gas: 0.047, plants: 0.62, rain: 160, dust: 4.5,
+    season: 105, years: 2.1e9, sunlight: 0.35, gas: 0.047, plants: 0.62, rain: 160, dust: 4.5, moisture: 0.65,
     field: { method: 'core', strength: 4500, shieldTesla: 0.4, tilt: 33, toward: -120, flipped: true },
     strikes: [
       { lon: -100.123 * DEG, lat: 45.678 * DEG, size: 21_000, speed: 12_000, angle: 35, from: 225, material: 'iron', melt: 0.25 },
       { lon: 12 * DEG, lat: -89 * DEG, size: 2000, speed: 5000, angle: 90, from: 0, material: 'ice', melt: 0 },
     ],
+    colonies: [{ lon: -20.25 * DEG, lat: 8.5 * DEG }, { lon: 170 * DEG, lat: -61.75 * DEG }],
   },
   exaggeration: 12, colorMode: 'temperature', showField: true,
   view: {
@@ -33,7 +34,12 @@ describe('links', () => {
       expect(s.lon).toBeCloseTo(busy.settings.strikes[i].lon, 9)
       expect(s.lat).toBeCloseTo(busy.settings.strikes[i].lat, 9)
     })
-    const rough = (s: Shared) => ({ ...s, settings: { ...s.settings, strikes: s.settings.strikes.map(({ lon, lat, ...r }) => r) } })
+    const rough = (s: Shared) => ({ ...s, settings: { ...s.settings, colonies: [], strikes: s.settings.strikes.map(({ lon, lat, ...r }) => r) } })
+    back.settings.colonies.forEach((site, i) => {
+      expect(site.lon).toBeCloseTo(busy.settings.colonies[i].lon, 9)
+      expect(site.lat).toBeCloseTo(busy.settings.colonies[i].lat, 9)
+    })
+    expect(back.settings.colonies).toHaveLength(2)
     expect(rough(back)).toEqual(rough(busy))
     // Saving again must not drift, or the address would keep changing.
     expect(encode(back)).toBe(encode(busy))
@@ -42,7 +48,7 @@ describe('links', () => {
     expect(encode(busy)).toMatch(/^[\w.,=&-]+$/)
   })
   it('survive nonsense and out-of-range values', () => {
-    const bad = decode('#melt=9&sea=abc&air=-5&nt=1e99&sun=7&gas=-2&field=zzz&mode=&colors=%00&height=NaN&view=map,x,,1,2&hits=1,2_a,b,c,d,e,f,g,h_,,,,,,,_0,0,9e9,1,1,1e5,7,3&region=1')
+    const bad = decode('#melt=9&sea=abc&air=-5&nt=1e99&sun=7&gas=-2&field=zzz&mode=&colors=%00&height=NaN&view=map,x,,1,2&hits=1,2_a,b,c,d,e,f,g,h_,,,,,,,_0,0,9e9,1,1,1e5,7,3&region=1&colonies=1,2_x,3_4_500,-500&moisture=8')
     expect(bad.settings.melt).toBe(1)
     expect(bad.settings.seaLevel).toBe(DEFAULTS.seaLevel)
     expect(bad.settings.pressure).toBe(6.1)
@@ -52,6 +58,8 @@ describe('links', () => {
     expect(bad.settings.field.method).toBe('none')
     expect(bad.exaggeration).toBe(5)
     expect(bad.view).toBeNull()
+    expect(bad.settings.moisture).toBe(1)
+    expect(bad.settings.colonies).toEqual([{ lon: 1 * DEG, lat: 2 * DEG }, { lon: 180 * DEG, lat: -90 * DEG }])
     expect(bad.settings.strikes).toEqual([
       { lon: 0, lat: 0, size: 100_000, speed: 5000, angle: 5, from: 315, material: 'iron', melt: 1 },
     ])

@@ -19,12 +19,12 @@ it('keeps the page in step with the simulation, change after change', { timeout:
   const map = new MarsMap(new Heightmap(base.data.slice(), base.width, base.height), here.ice.slice())
   const strike = { material: 'rock', size: 20_000, speed: 15_000, angle: 60, from: 0, lon: 1, lat: -75 * DEG, melt: 0.3 } as const
   const start: Controls = {
-    mode: 'realistic', rain: 0, dust: 0.5, pressure: 6.1, soilCO2: 14, years: 0, season: null, sunlight: 0.7, gas: 1, melt: 0, sea: -9000, plants: 0.5, strikes: [],
+    mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, pressure: 6.1, soilCO2: 14, years: 0, season: null, sunlight: 0.7, gas: 1, melt: 0, sea: -9000, plants: 0.5, strikes: [],
     field: { method: 'none', strength: 3e4, shieldTesla: 1, tilt: 10, toward: 0, flipped: false },
   }
   const changes: Partial<Controls>[] = [
     {}, { melt: 1 }, { years: 300 }, { years: 1e5, season: 90 }, { years: 10 }, { strikes: [strike] }, { melt: 0.4 },
-    { mode: 'sandbox', sea: 1000 }, { strikes: [] }, { mode: 'realistic', rain: 0, dust: 0.5, melt: 1, years: 1000 }, { years: 0 },
+    { mode: 'sandbox', sea: 1000 }, { strikes: [] }, { mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, melt: 1, years: 1000 }, { years: 0 },
   ]
   let controls = start
   for (const change of changes) {
@@ -47,7 +47,7 @@ it('keeps the page in step with the simulation, change after change', { timeout:
 it('sends only what changed', async () => {
   const engine = new Engine(await load())
   const controls: Controls = {
-    mode: 'realistic', rain: 0, dust: 0.5, pressure: 6.1, soilCO2: 14, years: 300, season: null, sunlight: 0.7, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
+    mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, pressure: 6.1, soilCO2: 14, years: 300, season: null, sunlight: 0.7, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
     field: { method: 'none', strength: 3e4, shieldTesla: 1, tilt: 10, toward: 0, flipped: false },
   }
   engine.run(controls)

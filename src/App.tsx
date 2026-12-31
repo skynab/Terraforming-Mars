@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls } from './Tools.tsx'
-import { degrees, metres, flow } from './format.ts'
+import { degrees, metres, flow, percent } from './format.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
 import { ELEVATION_STOPS, TEMPERATURE_STOPS } from './globe/shaders.ts'
 import { LANDMARKS } from './landmarks.ts'
 import { PRESETS, type Preset } from './presets.ts'
 import { MAX_STRIKES, decode, encode, type Shared } from './share.ts'
+import { MAX_COLONIES, edgeOf } from './sim/colony.ts'
 import { craterFor } from './sim/crater.ts'
 import type { Result } from './sim/engine.ts'
 import { loadManifest } from './sim/loadPlanet.ts'
@@ -44,7 +45,7 @@ export function App() {
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState('')
   const [reading, setReading] = useState<Reading | null>(null)
-  const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, aiming: false, region: null })
+  const [view, setView] = useState<ViewState>({ kind: 'globe', selecting: false, aiming: null, region: null })
   const [exaggeration, setExaggeration] = useState(linked.exaggeration)
   const [colorMode, setColorMode] = useState(linked.colorMode)
   const [showField, setShowField] = useState(linked.showField)
@@ -229,17 +230,27 @@ export function App() {
       )
   }, [impact])
 
+  useEffect(() => {
+    const g = globe.current
+    if (!g) return
+    g.setColonyRing(edgeOf(settings.moisture))
+    g.onColony = (at) =>
+      setSettings((s) => (s.colonies.length >= MAX_COLONIES ? s : { ...s, colonies: [...s.colonies, at] }))
+  }, [settings.moisture])
+
+  const settled = settings.colonies.length >= MAX_COLONIES
   const full = settings.strikes.length >= MAX_STRIKES
   useEffect(() => {
-    if (full) globe.current?.setAiming(false)
-  }, [full])
+    if (full && view.aiming === 'strike') globe.current?.setAiming(null)
+    if (settled && view.aiming === 'colony') globe.current?.setAiming(null)
+  }, [full, settled, view.aiming])
 
   useEffect(() => {
     if (!view.selecting && !view.aiming) return
     const cancel = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       globe.current?.setSelecting(false)
-      globe.current?.setAiming(false)
+      globe.current?.setAiming(null)
     }
     addEventListener('keydown', cancel)
     return () => removeEventListener('keydown', cancel)
@@ -364,7 +375,7 @@ export function App() {
           full={full}
           aiming={view.aiming}
           onImpact={setImpact}
-          onAim={(on) => globe.current?.setAiming(on)}
+          onAim={(aim) => globe.current?.setAiming(aim)}
           onChange={(change) => {
             setScenario(null)
             setSettings((s) => ({ ...s, ...change }))
@@ -425,7 +436,9 @@ export function App() {
           ) : view.selecting ? (
             'Press at the center of an area and drag outward'
           ) : view.aiming && !reading ? (
-            TOUCH ? (
+            view.aiming === 'colony' ? (
+              TOUCH ? 'Tap dry land to place a colony' : 'Click dry land to place a colony, or press Enter to use the center of the view'
+            ) : TOUCH ? (
               'Tap to strike'
             ) : (
               'Click to strike, or press Enter to hit the center of the view'
@@ -437,6 +450,7 @@ export function App() {
               {reading.depth === 0 && reading.river > 0 && <span>River, about {flow(reading.river)}</span>}
               {reading.snow >= THIN_SNOW && <span>{metres(Math.max(1, reading.snow))} of new snow</span>}
               {reading.depth === 0 && reading.ice >= 5 && <span>{metres(reading.ice)} of ice</span>}
+              {reading.dryness >= 0.01 && <span>Air {percent(reading.dryness)} drier</span>}
               <span>{degrees(reading.latDeg, 'N', 'S')}</span>
               <span>{degrees(reading.lonDeg, 'E', 'W')}</span>
             </>

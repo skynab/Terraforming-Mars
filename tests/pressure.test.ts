@@ -11,7 +11,7 @@ const file = (name: string) => new Uint8Array(readFileSync(new URL(name, data)))
 const mars = await inflatePlanet(file(level.file), file(level.ice), level)
 const run = (change: Partial<Controls> = {}) =>
   simulate(mars, {
-    mode: 'sandbox', rain: 0, dust: 0.5, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [],
+    mode: 'sandbox', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [],
     field: { method: 'none', strength: 3e4, shieldTesla: 1, tilt: 10, toward: 0, flipped: false }, ...change,
   })
 const mean = (values: number[]) => values.reduce((a, b) => a + b) / values.length

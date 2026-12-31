@@ -1,5 +1,6 @@
 import { MARS_RADIUS_M, type Heightmap } from '../data/heightmap.ts'
 import type { LonLat } from '../globe/geo.ts'
+import type { Colonies } from './colony.ts'
 import { shaper, type Strike } from './crater.ts'
 import { Hypsometry } from './hypsometry.ts'
 import { NORTH_BASIN, cellAt, solve, spread, type Solved, type Task } from './flood.ts'
@@ -515,8 +516,8 @@ export class Planet extends MarsMap {
    * Makes rivers from this much rain, or none. Call after apply(). `name` must
    * change whenever the rain does.
    */
-  setRain(rain: RiverTask['rain'] | null, name: string) {
-    const key = rain ? [name, this.version, this.melt, this.reachVersion, this.seaLevel, this.lakesOn].join() : ''
+  setRain(rain: RiverTask['rain'] | null, name: string, colonies: Colonies | null = null) {
+    const key = rain ? [name, JSON.stringify(colonies), this.version, this.melt, this.reachVersion, this.seaLevel, this.lakesOn].join() : ''
     if (key === this.riverKey) return
     this.riverKey = key
     if (!rain) {
@@ -524,7 +525,7 @@ export class Planet extends MarsMap {
       this.showRivers(null)
       return
     }
-    this.riverTask = this.toRivers(rain)
+    this.riverTask = { ...this.toRivers(rain), colonies }
     if (!this.riversLater) this.showRivers(solveRivers(this.riverTask))
     else if (!this.routing) void this.routeSoon()
   }
@@ -556,7 +557,7 @@ export class Planet extends MarsMap {
   }
 
   /** The ground and water on a grid with half as many rows and columns. */
-  private toRivers(rain: RiverTask['rain']): RiverTask {
+  private toRivers(rain: RiverTask['rain']): Omit<RiverTask, 'colonies'> {
     const { base, loss, reach, lakes, lakesOn, seaLevel } = this
     const { data } = base
     const [width, height] = [base.width / 2, base.height / 2]

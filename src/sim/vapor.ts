@@ -44,6 +44,9 @@ const carried = (difference: number) => EXCHANGE * WIND * difference * TO_METRES
 /** The most that sunlight can evaporate, in metres a year. */
 export const mostEvaporation = (sunlight: number) => ((USABLE * SUNLIGHT * (1 + sunlight)) / LATENT) * TO_METRES
 
+/** Metres of water a year that dried air takes back up, when this much vapor (kg/m³) is missing from it. */
+export const refill = (missing: number, sunlight: number) => Math.min(carried(missing), mostEvaporation(sunlight))
+
 /** Metres of water a year that a surface loses to perfectly dry air. */
 export const evaporation = (t: number, sunlight = 0) =>
   Math.min(carried(dampness(t)), mostEvaporation(sunlight))
@@ -132,6 +135,8 @@ export interface Weather {
   runoff: Float64Array
   /** What open water would lose. */
   loss: Float64Array
+  /** Water in the air near the ground, in kg/m³. */
+  vapor: number
 }
 
 /**
@@ -271,5 +276,5 @@ export function dryOut(
       loss[k] = loss[k + 1]
     }
   }
-  return { snow: snowOf(snow, thick), runoff, loss }
+  return { snow: snowOf(snow, thick), runoff, loss, vapor }
 }

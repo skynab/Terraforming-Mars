@@ -51,6 +51,14 @@ export const PRESETS: Preset[] = [
     settings: { seaLevel: -3790, pressure: 1000, rain: 160 },
   },
   {
+    name: 'Thirsty colonies',
+    note: 'Six colonies on a green, rainy Mars draw most of the moisture from the air around them. Open Colonies and move the slider to watch the land recover.',
+    settings: {
+      seaLevel: -3790, pressure: 2000, rain: 160, plants: 0.7, moisture: 0.8,
+      colonies: [[-60, 12], [-38, -8], [-20, 8], [12, -14], [35, 12], [-75, -28]].map(([lon, lat]) => ({ lon: lon * DEG, lat: lat * DEG })),
+    },
+  },
+  {
     name: 'Restarted core',
     note: 'An Earth-strength magnetic field turns the solar wind aside.',
     settings: { field: { ...core, strength: 30_000 } },

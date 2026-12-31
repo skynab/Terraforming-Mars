@@ -75,6 +75,18 @@ export function tonnes(kg: number): string {
   return `${grouped(t)} tonnes`
 }
 
+/** Water in a cubic metre of air, given in kilograms. */
+export const dampness = (v: number) =>
+  v >= 1e-3 ? `${(v * 1e3).toFixed(1)} g/m³` : `${Number((v * 1e6).toPrecision(2))} mg/m³`
+
+export function people(v: number): string {
+  if (v < 1) return 'Nobody'
+  const n = Number(v.toPrecision(2))
+  if (n >= 1e9) return `${grouped(n / 1e9, 1)} billion people`
+  if (n >= 1e6) return `${grouped(n / 1e6, 1)} million people`
+  return `${grouped(n)} people`
+}
+
 /** A rough place, such as 33° S, 62° E. */
 export const place = (lat: number, lon: number) =>
   `${Math.abs(lat).toFixed(0)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(0)}° ${lon >= 0 ? 'E' : 'W'}`
