@@ -36,6 +36,11 @@ export const PRESETS: Preset[] = [
     settings: { season: 270 },
   },
   {
+    name: 'Global dust storm',
+    note: 'Dust as thick as the Curiosity rover measured in the storm of 2018. Afternoons turn cold and nights turn mild. Move the dust slider to clear the air.',
+    settings: { dust: 8.5, season: 195 },
+  },
+  {
     name: 'Ancient ocean',
     note: 'A sea at about −3,790 m, one proposed shoreline of an ancient northern ocean.',
     settings: { seaLevel: -3790, pressure: 1000 },

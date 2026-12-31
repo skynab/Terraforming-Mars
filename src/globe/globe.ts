@@ -30,6 +30,7 @@ import {
 } from 'three'
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { skyColor, temperatureAt } from '../sim/climate.ts'
+import { NO_SHIFT } from '../sim/dust.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import { BANDS, ICY, frostLog } from '../sim/seasons.ts'
 import type { MarsMap } from '../sim/map.ts'
@@ -216,6 +217,8 @@ export class Globe {
         uPlants: { value: new Vector2(HUGE, HUGE) },
         uAurora: { value: new Vector4() },
         uHaze: { value: new Vector4() },
+        uDust: { value: 0 },
+        uStorm: { value: new Float32Array(BANDS) },
         uCurve: { value: 1 },
         uCentre: { value: new Vector2() },
         uRegion: { value: 0 },
@@ -503,10 +506,14 @@ export class Globe {
     )
     // Drawn thickness only roughly follows pressure, to keep the ground visible.
     const thickness = Math.min(1, Math.sqrt(pressure / 1000))
-    const sky = skyColor(pressure)
+    const { storm } = world
+    const dust = storm?.dust ?? 0
+    const sky = skyColor(pressure, dust)
     u.uHaze.value.set(...sky, thickness * 0.14)
+    u.uDust.value = dust
+    u.uStorm.value.set(storm?.shift ?? NO_SHIFT)
     this.air.uniforms.uColor.value.setRGB(...sky)
-    this.air.uniforms.uStrength.value = pressure > 0 ? 0.25 + 0.75 * thickness : 0
+    this.air.uniforms.uStrength.value = pressure > 0 ? Math.min(1, 0.25 + 0.75 * thickness + dust * 0.05) : 0
 
     const poles = magneticPoles(field)
     const hasPoles = field.method === 'core' && field.strength > 0

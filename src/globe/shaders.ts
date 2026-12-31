@@ -254,6 +254,8 @@ uniform bool uFreezes;
 uniform vec2 uPlants;      // coldest temperature and greatest height for plants
 uniform vec4 uAurora;      // magnetic axis, angle from it to the auroras (0 = none)
 uniform vec4 uHaze;        // sky colour, thickness
+uniform float uDust;       // optical depth of a dust storm, or 0
+uniform float uStorm[BANDS]; // how much a storm warms bare ground
 uniform vec3 cameraPosition;
 uniform bool uRiversOn;
 uniform highp usampler2D uRivers; // half as many cells as uHeights: see pack() in rivers.ts
@@ -427,6 +429,8 @@ void main() {
   vec2 frostLine = mix(uFrostLine[south], uFrostLine[south + 1], band);
   float frosty = frostLine.x + frostLine.y * max(h, sea) - average;
   float temperature = frosty > 0.0 ? ${FROST_SLOPE} / (uFrostLog + max(h, sea) / ${SCALE_HEIGHT.toFixed(1)}) : seasonal(average, mix(uPush[south], uPush[south + 1], band));
+  // Seas and lakes hold too much heat for a storm to change them.
+  if (uDust > 0.0 && frosty <= 0.0 && h > sea) temperature += mix(uStorm[south], uStorm[south + 1], band);
   // Plants go by the warmest month. No need to work it out where none can grow.
   float summer = uPlants.x > 1e5 ? 0.0 : seasonal(average, mix(uWarmest[south], uWarmest[south + 1], band));
   vec3 color = surfaceColor(h);
@@ -485,6 +489,15 @@ void main() {
   // Air hides more of the ground where the view passes through it at a slant.
   vec3 toEye = normalize(cameraPosition - vPosition);
   color = mix(color, uHaze.rgb, 1.0 - exp(-uHaze.a / max(dot(up, toEye), 0.12)));
+  if (uDust > 0.0 && uColorMode == 0) {
+    // Billows, stretched along the winds. Drawn thinner than real dust, so the ground can still be made out.
+    vec3 at = out3 * vec3(5.0, 11.0, 5.0);
+    at += 1.5 * noise(at * 0.7 + 7.0);
+    float billows = noise(at) * 0.55 + noise(at * 2.3) * 0.3 + noise(at * 5.1) * 0.15;
+    float thick = uDust * 0.16 * (0.45 + 1.1 * billows);
+    vec3 cloud = uHaze.rgb * (0.62 + 0.55 * billows) * (0.3 + 0.8 * max(dot(up, uSun), 0.0));
+    color = mix(color, cloud, 1.0 - exp(-thick / max(dot(up, toEye), 0.25)));
+  }
 
   if (uBlast.z > 0.0) {
     // Glowing crater that cools, and a dust ring racing outward.

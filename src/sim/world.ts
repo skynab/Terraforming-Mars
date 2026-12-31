@@ -15,6 +15,7 @@ import {
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
 import type { Strike } from './crater.ts'
+import { CLEAR, NO_SHIFT, stormFor, type Storm } from './dust.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
 import { BANDS, GROUND, ICY, MOMENTS, frostLines, frostPoint, frostYear, nearestMoment, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
@@ -46,6 +47,8 @@ export interface Controls extends Warming {
   soilCO2: number
   /** Realistic: years since the changes were made. */
   years: number
+  /** Dust in the air, as optical depth. CLEAR is an ordinary day. */
+  dust: number
   /** Share of polar ice melted, 0 to 1. */
   melt: number
   /** Sandbox: sea level in metres, or 'meltwater'. */
@@ -81,6 +84,8 @@ export interface World {
   snow: Snow
   /** Null when nothing flows. Lags behind the rest, because it takes a second or so to work out. */
   rivers: RiverFacts | null
+  /** Null on an ordinary day. */
+  storm: Storm | null
   /** Seasonal push on temperature in each band of latitude: for the time shown, and for the warmest month. */
   push: Float64Array
   warmest: Float64Array
@@ -216,7 +221,17 @@ export const yearsToLose = (pressure: number, lossRate: number) =>
 export const seasonTemperature = (w: World, lat: number) =>
   temperatureAt(w.climate, lat, 0) < pushAt(w.frostLines, lat)
     ? w.frost
-    : seasonal(temperatureAt(w.climate, lat, 0), pushAt(w.push, lat), w.climate.mean)
+    : seasonal(temperatureAt(w.climate, lat, 0), pushAt(w.push, lat), w.climate.mean) + pushAt(w.storm?.shift ?? NO_SHIFT, lat)
+
+let lastStorm: { key: string; storm: Storm } | null = null
+
+/** The storm takes some work, and most changes leave it as it was. */
+function stormOf(c: Controls, climate: Climate, pressure: number): Storm | null {
+  if (c.dust <= CLEAR) return null
+  const key = [c.dust, c.season, c.sunlight, c.gas, pressure].join()
+  if (lastStorm?.key !== key) lastStorm = { key, storm: stormFor(c.dust, c.season === null ? null : (c.season * Math.PI) / 180, climate, pressure) }
+  return lastStorm.storm
+}
 
 /** Runs every module in order: field, air, temperature, ice, water, plants. */
 export function simulate(planet: Planet, c: Controls): World {
@@ -318,6 +333,7 @@ export function simulate(planet: Planet, c: Controls): World {
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     snow,
     rivers: planet.rivers?.facts ?? null,
+    storm: stormOf(c, climate, pressure),
     push,
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),
     frost,

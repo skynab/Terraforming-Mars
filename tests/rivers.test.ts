@@ -72,7 +72,7 @@ const data = new URL('../public/data/', import.meta.url)
 const levels = JSON.parse(readFileSync(new URL('manifest.json', data), 'utf8')).levels
 const file = (name: string) => new Uint8Array(readFileSync(new URL(name, data)))
 const controls: Controls = {
-  mode: 'sandbox', pressure: 1000, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -3790, plants: 0, rain: 160, strikes: [],
+  mode: 'sandbox', pressure: 1000, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -3790, plants: 0, rain: 160, dust: 0.5, strikes: [],
   field: { method: 'none', strength: 0, shieldTesla: 0, tilt: 0, toward: 0, flipped: false },
 }
 

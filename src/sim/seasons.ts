@@ -48,6 +48,13 @@ export function dailySunlight(lat: number, season: number): number {
   return ((SUN / distance ** 2) * height) / Math.PI
 }
 
+/** Sunlight at an hour of the day in W/m². Hours are angles in radians, with noon at 0. */
+export function sunlightAt(lat: number, season: number, hour: number): number {
+  const sunLat = Math.asin(Math.sin(TILT) * Math.sin(season))
+  const distance = (1 - ECCENTRICITY ** 2) / (1 + ECCENTRICITY * Math.cos(season - NEAREST))
+  return (SUN / distance ** 2) * Math.max(0, Math.sin(lat) * Math.sin(sunLat) + Math.cos(lat) * Math.cos(sunLat) * Math.cos(hour))
+}
+
 /** Seasons at evenly spaced moments of the year. Mars moves faster when near the Sun. */
 export const MOMENTS: readonly number[] = Array.from({ length: 48 }, (_, i) => {
   const mean = ((i + 0.5) / 48) * 2 * Math.PI

@@ -2,6 +2,7 @@ import { DEFAULTS, DRY_LEVEL, type Settings } from './Tools.tsx'
 import { DEG } from './globe/geo.ts'
 import type { ColorMode, SavedView } from './globe/globe.ts'
 import type { Material, Strike } from './sim/crater.ts'
+import { CLEAR, MOST_DUST } from './sim/dust.ts'
 import { MAX_GAS } from './sim/climate.ts'
 import { SOIL_CO2 } from './sim/world.ts'
 
@@ -37,6 +38,7 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('sea', s.seaLevel, DEFAULTS.seaLevel)
   add('icewater', s.meltwaterOnly ? 1 : 0, 0)
   add('rain', s.rain, 0)
+  add('dust', s.dust, DEFAULTS.dust)
   add('air', s.pressure, DEFAULTS.pressure)
   add('co2', s.soilCO2, 0)
   add('years', s.years, 0)
@@ -143,6 +145,7 @@ export function decode(text: string): Shared {
       seaLevel: number('sea', DEFAULTS.seaLevel, DRY_LEVEL, 4000),
       meltwaterOnly: flag('icewater'),
       rain: number('rain', 0, 0, 1000),
+      dust: number('dust', CLEAR, CLEAR, MOST_DUST),
       pressure: number('air', DEFAULTS.pressure, 6.1, 3000),
       soilCO2: number('co2', 0, 0, SOIL_CO2),
       years: number('years', 0, 0, 4e9),

@@ -30,7 +30,8 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Vegetation | Grows where temperature, pressure, water and elevation allow. Cosmic radiation is shown but does not limit plants, which tolerate far more than Mars has. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
 | Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
-| Later ideas | Dust storms, colony sites. |
+| Dust | Fills the air with dust, which dims sunlight, hides the ground and changes the temperature shown. See below. |
+| Later ideas | Colony sites. |
 
 **Two modes:** in *Sandbox*, every slider is independent. In *Realistic*, controls affect each other and are limited by known resources. The climate model is simplified, and the site should say so.
 
@@ -156,7 +157,7 @@ The yearly average is never colder than each latitude's own sunlight would keep 
 - **The Viking sensors** touched the ground and were not built for this, so they can be several degrees off themselves.
 - **The two instruments disagree** by about 8° on the southern frost, mostly because of how each finds the edge. The simulation follows TES, which also fits the weight of the frost.
 - **Not checked:** other landers, and anything about thicker air. We assume thick air evens out seasons as much as it evens out the gap between equator and poles.
-- **Left out:** the daily cycle itself, dust storms, and weather. Temperatures and the freezing point of CO2 use the yearly average pressure.
+- **Left out:** the daily cycle itself, and weather. Temperatures and the freezing point of CO2 use the yearly average pressure.
 
 ## Evaporation and snow
 
@@ -207,6 +208,29 @@ The river in Nirgal Vallis follows its bends, and Ma'adim Vallis drains into Gus
 - **Drawing:** rivers are drawn wider than life, and from afar only the largest are shown. The smallest carry 10 m³/s. In Realistic mode they are pale where the ground is frozen in the season shown, but their flow is always the yearly average.
 - **Grid:** cells of 9 km, each at the height of its lowest part. The answer takes about a second, in the background.
 - **Left out:** the lakes in hollows along the way are not drawn, and in Realistic mode their water is not taken from the sea. Rivers do not dig valleys, soak into the ground or dry up on the way.
+
+## Dust storms
+
+*Dust in the air* runs from an ordinary day (optical depth 0.5) to about the thickest ever measured, [10.8 at the Opportunity rover in June 2018](https://www.jpl.nasa.gov/news/opportunity-hunkers-down-during-dust-storm/). Dust blocks sunlight by day and sends heat back down day and night, so afternoons get colder and nights warmer. The average changes much less.
+
+For each latitude, the site follows the ground through a day, with and without the dust, until both settle. The panel shows the afternoon and the hour before dawn at the equator. The map shows the change in the daily average.
+
+**Check against Viking:** changes in the two big storms of 1977, in °C. The measured ones come from the landers' [hourly air temperatures](https://atmos.nmsu.edu/PDS/data/vl_1001/data/), compared by eye with the weeks before the storm (lander 1) or the next year (lander 2), so they are good to a few degrees. They are for air, and the simulated ones are for the ground.
+
+| | Dust | Average | Afternoon | Before dawn |
+|---|---|---|---|---|
+| Viking 1, first storm: measured | 1.0 → 2.6 | −2 | −17 | +8 |
+| Simulated | | +2 | −14 | +13 |
+| Viking 1, second storm: measured | 1.2 → 3.0 | −1 | −18 | +8 |
+| Simulated | | +1 | −15 | +11 |
+| Viking 2, second storm: measured | 1.0 → 2.0 | +4 | −3 | +7 |
+| Simulated | | +5 | −3 | +9 |
+
+How cold the dust is was adjusted to fit these storms, so this shows that the model can match them, not that it would predict others. For the whole planet, [Streeter et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7375149) found the average warms most, by 3.9 °C, at optical depths of 3 to 4. Ours gives 4.4 °C between 60° S and 40° N at 3.5. Above about 6 ours cools too much: 13 °C at 11, where they found almost no change. Their average for the 2018 storm was 14 °C cooler by day and 13 °C warmer by night, and ours is stronger for both.
+
+- **Only what is shown now:** storms last weeks to months. Ice, snow, seas, rivers, plants, frost and pressure stay as they were.
+- **Drawing:** the dust is drawn thinner than it would look, so that the largest landmarks can still be made out.
+- **Left out:** how storms start and spread, winds, and heating of the air above. The dust is the same everywhere.
 
 ## Phases
 

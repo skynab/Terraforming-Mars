@@ -15,7 +15,14 @@ export const flow = (v: number) => `${grouped(Number(v.toPrecision(2)))} m³/s`
 
 export const percent = (v: number) => `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`
 
-export const celsius = (kelvin: number) => `${minus((kelvin - 273.15).toFixed(0))} °C`
+export const celsius = (kelvin: number) => `${minus((Math.round(kelvin - 273.15) || 0).toFixed(0))} °C`
+
+/** Before and after, such as 14 → −25 °C. */
+export const change = (from: number, to: number) => `${celsius(from).replace(' °C', '')} → ${celsius(to)}`
+
+/** Dust as optical depth, with a rough name. */
+export const dust = (v: number) =>
+  v < 1 ? 'Normal' : `${v < 2 ? 'Hazy' : v < 4 ? 'Storm' : 'Severe storm'} (${v.toFixed(1)})`
 
 export const millibar = (v: number) => `${v < 100 ? v.toFixed(1) : grouped(v)} mbar`
 

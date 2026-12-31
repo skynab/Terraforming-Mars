@@ -4,6 +4,7 @@ import { DEG } from './globe/geo.ts'
 import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor, temperatureAt } from './sim/climate.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
+import { CLEAR, MOST_DUST } from './sim/dust.ts'
 import type { LakeInfo } from './sim/planet.ts'
 import type { RiverFacts } from './sim/rivers.ts'
 import { SOIL_CO2, seasonTemperature, yearsToLose, type Controls, type World } from './sim/world.ts'
@@ -28,6 +29,7 @@ export const DEFAULTS: Settings = {
   meltwaterOnly: false,
   plants: 0,
   rain: 0,
+  dust: CLEAR,
   strikes: [],
 }
 
@@ -373,6 +375,15 @@ export function Tools(props: {
             onChange={(v) => onChange({ pressure: v <= 1 ? 6.1 : tidy(PRESSURE.from(v)) })}
           />
         )}
+        <Slider
+          label="Dust in the air"
+          shown={format.dust(s.dust)}
+          min={CLEAR}
+          max={MOST_DUST}
+          step={0.5}
+          value={s.dust}
+          onChange={(dust) => onChange({ dust })}
+        />
         {w && (
           <Facts
             rows={[
@@ -380,7 +391,7 @@ export function Tools(props: {
               ...((s.season === null ? [] : [['Pressure now', format.millibar(w.pressureNow)]]) as [string, string][]),
               ['Through the year', format.millibars(...w.pressureRange)],
               ['Average temperature', format.celsius(w.climate.mean)],
-              ...(s.season === null
+              ...(s.season === null && !w.storm
                 ? [
                     ['Equator', format.celsius(w.climate.equator)],
                     ['Poles', format.celsius(temperatureAt(w.climate, Math.PI / 2, 0))],
@@ -389,8 +400,15 @@ export function Tools(props: {
                     ['Equator now', format.celsius(seasonTemperature(w, 0))],
                     ['North pole now', format.celsius(seasonTemperature(w, Math.PI / 2))],
                     ['South pole now', format.celsius(seasonTemperature(w, -Math.PI / 2))],
-                    ['CO2 frost', format.tonnes(w.frostMass)],
+                    ...(s.season === null ? [] : [['CO2 frost', format.tonnes(w.frostMass)]]),
                   ]) as [string, string][],
+              ...((w.storm
+                ? [
+                    ['Sunlight at the ground', `${format.percent(w.storm.sunlight)} of usual`],
+                    ['Equator, afternoon', format.change(w.storm.clear.high, w.storm.dusty.high)],
+                    ['Equator, before dawn', format.change(w.storm.clear.low, w.storm.dusty.low)],
+                  ]
+                : []) as [string, string][]),
               [
                 'Time to lose this air',
                 w.pressure > 0 ? format.years(yearsToLose(w.pressure, w.lossRate)) : 'Gone',
@@ -400,8 +418,8 @@ export function Tools(props: {
                 <span
                   className="swatch"
                   role="img"
-                  aria-label={w.pressure > 100 ? 'Bluish' : 'Dusty tan'}
-                  style={{ background: `rgb(${skyColor(w.pressure).map((c) => c * 255).join(' ')})` }}
+                  aria-label={w.storm ? 'Dusty brown' : w.pressure > 100 ? 'Bluish' : 'Dusty tan'}
+                  style={{ background: `rgb(${skyColor(w.pressure, w.storm ? s.dust : 0).map((c) => c * 255).join(' ')})` }}
                 />,
               ],
             ]}

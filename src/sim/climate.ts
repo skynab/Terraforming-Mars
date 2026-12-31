@@ -112,9 +112,12 @@ export function cosmicDose(pressure: number): number {
 }
 
 /** Daytime sky as red, green, blue from 0 to 1: dusty tan, then blue. */
-export function skyColor(pressure: number): [number, number, number] {
+export function skyColor(pressure: number, dust = 0): [number, number, number] {
   const t = Math.min(1, Math.max(0, Math.log10(Math.max(pressure, 1) / 20) / 1.4))
   const thin = [0.76, 0.6, 0.43]
   const thick = [0.38, 0.62, 0.92]
-  return thin.map((c, i) => c + (thick[i] - c) * t) as [number, number, number]
+  // Dust turns any sky brown.
+  const brown = [0.74, 0.5, 0.3]
+  const dusty = 1 - Math.exp(-dust / 1.5)
+  return thin.map((c, i) => c + (thick[i] - c) * t).map((c, i) => c + (brown[i] - c) * dusty) as [number, number, number]
 }
