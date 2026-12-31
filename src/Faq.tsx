@@ -54,6 +54,14 @@ const MARS: Entry[] = [
     'Could we move more CO2 to Mars?',
     'In principle, but the amount is staggering. Air as thick as Earth’s would take about 4 million billion tonnes. All the CO2 in Earth’s air would add less than 1 mbar. Venus has more than enough, but nobody knows how to move it. Comets carry some, but it would take over 100,000 of them, each 10 km wide, if a tenth of each were CO2. To see what thicker air would do, raise Air pressure in Sandbox.',
   ],
+  [
+    'Could engineered plants or machines make the air?',
+    'Oxygen, yes, but very slowly. Mars has plenty locked in its ice, rock and CO2, and a NASA rover has made a little from the air there. Enough for Earth-like air would take plants thousands of years at the very least. CO2 is harder, because little of it is easy to reach. Plants would not help with that, since they use up CO2 to make oxygen.',
+  ],
+  [
+    'Could we live in air thinner than Earth’s?',
+    'Yes, if it held enough oxygen. Some towns on Earth manage with about half of sea level pressure, and Apollo crews lived in about a third of it, breathing nearly pure oxygen. Thick CO2 air could replace the pressure suit with an oxygen mask and warm clothes, but you could not breathe it.',
+  ],
 ]
 
 const Questions = ({ entries }: { entries: Entry[] }) =>
