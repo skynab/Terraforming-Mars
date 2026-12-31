@@ -16,6 +16,11 @@ export const celsius = (kelvin: number) => `${minus((kelvin - 273.15).toFixed(0)
 
 export const millibar = (v: number) => `${v < 100 ? v.toFixed(1) : grouped(v)} mbar`
 
+export const millibars = (low: number, high: number) => {
+  const [from, to] = [millibar(low), millibar(high)]
+  return from === to ? 'No change' : `${from.replace(' mbar', '')} to ${to}`
+}
+
 export const nanotesla = (v: number) => `${grouped(v)} nT`
 
 export function years(v: number): string {
@@ -55,7 +60,7 @@ export const squareKm = (v: number) =>
 
 export function tonnes(kg: number): string {
   const t = kg / 1000
-  if (t >= 1e9) return `${grouped(t / 1e9, 1)} billion tonnes`
+  if (t >= 1e9) return `${grouped(t / 1e9, t >= 1e11 ? 0 : 1)} billion tonnes`
   if (t >= 1e6) return `${grouped(t / 1e6, 1)} million tonnes`
   return `${grouped(t)} tonnes`
 }

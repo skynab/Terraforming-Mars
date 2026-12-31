@@ -2,17 +2,15 @@ import { expect, it } from 'vitest'
 import { DEG } from '../src/globe/geo.ts'
 import { climateFor, pressureAt, temperatureAt } from '../src/sim/climate.ts'
 import {
-  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostAt, frostPoint, pushAt, seasonPush, seasonal, withAir, yearFor, yearOf,
+  GROUND, ICY, MOMENTS, bandLat, dailySunlight, frostPoint, frostYear, nearestMoment, pushAt, seasonPush, seasonal, withAir, yearFor, yearOf, type Year,
 } from '../src/sim/seasons.ts'
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
 const today = climateFor(6.1)
-const nearest = (season: number) => {
-  const away = MOMENTS.map((m) => 1 - Math.cos(m - season))
-  return away.indexOf(Math.min(...away))
-}
+const frostAt = (season: number, average: number, lat: number, year: Year) =>
+  frostYear(average, lat, year)[nearestMoment(season)]
 const at = (lat: number, height: number, season: number, soaks = GROUND) =>
-  yearOf(temperatureAt(today, lat * DEG, height, soaks), lat * DEG, yearFor(6.1, 0, today.mean, soaks))[nearest(season)]
+  yearOf(temperatureAt(today, lat * DEG, height, soaks), lat * DEG, yearFor(6.1, 0, today.mean, soaks))[nearestMoment(season)]
 
 it('sunlight matches hand calculations', () => {
   // North pole at midsummer: 590 / 1.0873² × sin(25.19°).

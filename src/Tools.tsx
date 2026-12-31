@@ -347,6 +347,8 @@ export function Tools(props: {
           <Facts
             rows={[
               ['Pressure (Earth: 1,013)', format.millibar(w.pressure)],
+              ...((s.season === null ? [] : [['Pressure now', format.millibar(w.pressureNow)]]) as [string, string][]),
+              ['Through the year', format.millibars(...w.pressureRange)],
               ['Average temperature', format.celsius(w.climate.mean)],
               ...(s.season === null
                 ? [
@@ -357,7 +359,7 @@ export function Tools(props: {
                     ['Equator now', format.celsius(seasonTemperature(w, 0))],
                     ['North pole now', format.celsius(seasonTemperature(w, Math.PI / 2))],
                     ['South pole now', format.celsius(seasonTemperature(w, -Math.PI / 2))],
-                    ['CO2 frozen as frost', format.tonnes(w.frostMass)],
+                    ['CO2 frost', format.tonnes(w.frostMass)],
                   ]) as [string, string][],
               [
                 'Time to lose this air',

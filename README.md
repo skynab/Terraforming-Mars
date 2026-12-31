@@ -21,7 +21,7 @@ Then open http://localhost:5173.
 - **Scenarios:** ready-made starting points. The browser's Back button returns to what you had.
 - **Links:** the address bar always holds the current settings, craters and view. *Copy link to this Mars* shares them.
 - **Views:** Globe, Flat map, or Region, which opens the middle of the screen as a flat 3D tile. *Draw region* lets you choose the area: press at its center and drag outward.
-- **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes. The sea starts near the north pole and only reaches basins it can flow into. Water from the southern ice gathers in lakes of its own. Move *Season* to see frost and freezing change through the year. In Realistic mode, move *Time passed* to watch water dry up and fall as snow on the coldest ground.
+- **Water and ice:** melt the polar caps and set the sea level, or tick *Use only water from the ice* to see how far that water goes. The sea starts near the north pole and only reaches basins it can flow into. Water from the southern ice gathers in lakes of its own. Move *Season* to see frost, freezing and air pressure change through the year. In Realistic mode, move *Time passed* to watch water dry up and fall as snow on the coldest ground.
 - **Magnetic field:** restart the core or add an orbital shield, move the magnetic poles, and show the field lines and solar wind.
 - **Air and plants:** change the air pressure and plant cover, and color the map by temperature.
 - **Warming:** add sunlight with orbital mirrors, or an artificial greenhouse gas, and see how much of each it takes.

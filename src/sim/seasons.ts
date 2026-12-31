@@ -143,7 +143,7 @@ export function yearFor(pressure: number, sunlight: number, planet: number, soak
  * cold as freezing CO2, frost forms and gives off just enough heat to stop it
  * from cooling further.
  */
-function frostOf(average: number, lat: number, { pushes, glare, planet, freezing }: Year): Float64Array {
+export function frostYear(average: number, lat: number, { pushes, glare, planet, freezing }: Year): Float64Array {
   const perMoment = MARS_YEAR / pushes.length / FROST_HEAT
   const loss = STEFAN * (freezing ** 4 - average ** 4) + CARRIED * (freezing - planet)
   const year = new Float64Array(pushes.length)
@@ -161,14 +161,15 @@ function frostOf(average: number, lat: number, { pushes, glare, planet, freezing
 
 /** Temperature at each of MOMENTS at one place. In spring the ground stays cold until the frost is gone. */
 export function yearOf(average: number, lat: number, year: Year): Float64Array {
-  return frostOf(average, lat, year).map((frost, k) =>
+  return frostYear(average, lat, year).map((frost, k) =>
     frost > 0 ? year.freezing : seasonal(average, pushAt(year.pushes[k], lat), year.planet))
 }
 
 /** The same year where the air has another pressure: thicker air freezes at a higher temperature. */
 export const withAir = (year: Year, pressure: number): Year => ({ ...year, freezing: frostPoint(pressure) })
 
-const nearestMoment = (season: number) => {
+/** Which of MOMENTS is closest to a season. */
+export const nearestMoment = (season: number) => {
   const away = MOMENTS.map((m) => 1 - Math.cos(m - season))
   return away.indexOf(Math.min(...away))
 }
@@ -181,13 +182,9 @@ export function frostLines(season: number, year: Year): Float64Array {
     let hi = 350
     for (let k = 0; k < 13; k++) {
       const mid = (lo + hi) / 2
-      if (frostOf(mid, bandLat(band), year)[now] > 1) lo = mid
+      if (frostYear(mid, bandLat(band), year)[now] > 1) lo = mid
       else hi = mid
     }
     return (lo + hi) / 2
   })
 }
-
-/** Weight of the CO2 frost on a square metre in this season, in kilograms. */
-export const frostAt = (season: number, average: number, lat: number, year: Year) =>
-  frostOf(average, lat, year)[nearestMoment(season)]

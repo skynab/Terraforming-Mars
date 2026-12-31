@@ -17,7 +17,7 @@ import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './ma
 import type { Strike } from './crater.ts'
 import { NORTH_BASIN } from './flood.ts'
 import { MARS_AREA_KM2, type Outcome, type Planet, type Water } from './planet.ts'
-import { BANDS, GROUND, ICY, frostAt, frostLines, frostPoint, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
+import { BANDS, GROUND, ICY, MOMENTS, frostLines, frostPoint, frostYear, nearestMoment, pushAt, seasonPush, seasonal, withAir, yearFor, type Year } from './seasons.ts'
 import { NO_SNOW, dryOut, type Body, type Snow } from './vapor.ts'
 
 /** Dry ice at the south pole holds about as much CO2 as the air does today. */
@@ -57,7 +57,12 @@ export interface Controls extends Warming {
 
 export interface World {
   water: Outcome
+  /** Average over the year, like everything that builds on it unless it says otherwise. */
   pressure: number
+  /** In the season shown. Falls while CO2 is frozen at the poles. */
+  pressureNow: number
+  /** Lowest and highest pressure of the year. */
+  pressureRange: [low: number, high: number]
   climate: Climate
   /** Kelvin added to the average by each warming tool. */
   warming: { mirrors: number; gas: number }
@@ -80,7 +85,7 @@ export interface World {
   frostLines: Float64Array
   /** How much those change for each metre of height, because CO2 freezes sooner in the thicker air of deep basins. */
   frostSlopes: Float64Array
-  /** Weight of all that frost, in kilograms. */
+  /** Weight of all that frost, in kilograms. 0 when no season is shown. */
   frostMass: number
   /** Climate when the changes were made, before any air was lost. */
   before: Climate
@@ -168,17 +173,30 @@ function frostByHeight(season: number, year: Year, pressure: number) {
   }
 }
 
-/** Weight of the CO2 frost on the whole planet, in kilograms, from strips of latitude at their average height. */
-function frostMass(season: number, ground: Float32Array, climate: Climate, year: Year, pressure: number) {
+/**
+ * The CO2 that freezes and thaws through the year, for the whole planet at each
+ * of MOMENTS: the frost in kilograms, and the pressure of the air that is left.
+ * Works in strips of latitude at their average height.
+ */
+function frostAndAir(ground: Float32Array, climate: Climate, year: Year, pressure: number) {
   // The places are in order from north to south, and each stands for the same area.
   const STRIP = 200
-  let kg = 0
+  const each = (STRIP * MARS_AREA_KM2 * 1e6) / SPOTS.length
+  const frost = new Float64Array(MOMENTS.length)
   for (let i = 0; i < SPOTS.length; i += STRIP) {
     const { lat } = SPOTS[i + STRIP / 2]
     const height = ground.subarray(i, i + STRIP).reduce((a, b) => a + b) / STRIP
-    kg += frostAt(season, temperatureAt(climate, lat, height), lat, withAir(year, pressureAt(pressure, height)))
+    const here = frostYear(temperatureAt(climate, lat, height), lat, withAir(year, pressureAt(pressure, height)))
+    here.forEach((kg, k) => (frost[k] += kg * each))
   }
-  return (kg * STRIP * MARS_AREA_KM2 * 1e6) / SPOTS.length
+  const mean = frost.reduce((a, b) => a + b) / frost.length
+  // Thin air can run out of CO2 before the cold does.
+  const most = Math.max(...frost) - mean
+  const share = most > 0 ? Math.min(1, airMass(pressure) / most) : 1
+  return {
+    frost: frost.map((kg) => kg * share),
+    air: frost.map((kg) => Math.max(0, pressure - pressureOf((kg - mean) * share))),
+  }
 }
 
 /** Pressure left after losing air at a steady rate for some years. */
@@ -225,6 +243,9 @@ export function simulate(planet: Planet, c: Controls): World {
   const year = yearFor(pressure, c.sunlight, climate.mean, GROUND)
   const warmest = seasonPush('warmest', pressure, c.sunlight)
   const frost = frostPoint(pressure)
+  const cycle = frostAndAir(ground, climate, year, pressure)
+  const now = typeof season === 'string' ? null : nearestMoment(season)
+  const pressureNow = now === null ? pressure : cycle.air[now]
   const states = { frozen: 0, liquid: 0, boiling: 0 }
   const land: number[] = []
   const lakeStates = { ...states }
@@ -232,9 +253,8 @@ export function simulate(planet: Planet, c: Controls): World {
     seasonal(temperatureAt(climate, lat, height), pushAt(push, lat), climate.mean)
   let everLiquid = false
   const stateAt = (lat: number, level: number) => {
-    const air = pressureAt(pressure, level)
-    everLiquid ||= waterState(inSeason(warmest, lat, level), air) === 'liquid'
-    return waterState(inSeason(push, lat, level), air)
+    everLiquid ||= waterState(inSeason(warmest, lat, level), pressureAt(pressure, level)) === 'liquid'
+    return waterState(inSeason(push, lat, level), pressureAt(pressureNow, level))
   }
   SPOTS.forEach(({ lat }, i) => {
     if (ground[i] < water.seaLevel && reach[i] < water.seaLevel) states[stateAt(lat, water.seaLevel)]++
@@ -275,6 +295,8 @@ export function simulate(planet: Planet, c: Controls): World {
   return {
     water,
     pressure,
+    pressureNow,
+    pressureRange: [Math.min(...cycle.air), Math.max(...cycle.air)],
     climate,
     warming,
     lossRate,
@@ -286,7 +308,7 @@ export function simulate(planet: Planet, c: Controls): World {
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),
     frost,
     ...(typeof season === 'string' ? NO_FROST : frostByHeight(season, year, pressure)),
-    frostMass: typeof season === 'string' ? 0 : frostMass(season, ground, climate, year, pressure),
+    frostMass: now === null ? 0 : cycle.frost[now],
     before,
     snowCover: snowy.filter(Boolean).length / SPOTS.length,
     freezes: realistic,

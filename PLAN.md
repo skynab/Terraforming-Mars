@@ -131,6 +131,17 @@ Each latitude gets more or less sunlight than its yearly average as the year goe
 | Southern frost at the end of winter | 58° S, or 59° S in Hellas (TES) | 58° S, or 57° S in Hellas |
 | Northern frost at its largest | About [50° N](https://ntrs.nasa.gov/api/citations/20140005989/downloads/20140005989.pdf) | 53° N |
 
+**Air pressure follows the frost.** CO2 that freezes leaves the air, so the two always add up to the same amount. Today's Mars swings between 5.5 and 6.7 mbar around its average of 6.1. The swing shrinks as the air gets thicker, and stops once the poles are too warm for dry ice.
+
+| Pressure, compared with the yearly average | Viking 1 and 2 ([NASA archive](https://atmos.nmsu.edu/PDS/data/vl_1001/data/vl_avep.dat), our 30° averages) | Simulation |
+|---|---|---|
+| Lowest, late southern winter | 13% below | 10% below |
+| First peak, northern spring | 4% above | 9% above |
+| Second dip, late northern winter | 1 to 2% above | 5 to 6% below |
+| Highest | 12% above, around northern winter solstice | 11% above, but in northern autumn, 30 to 60° of season too early |
+
+The simulation is off by 6 to 7% on average. Changing how frost forms did not fix this without spoiling the frost weights and edges. [Hourdin et al. 1993](https://ntrs.nasa.gov/citations/19940020411) found that winds and the height difference between the hemispheres also move the pressure at the landers. The simulation has no winds, so it leaves this out.
+
 Two numbers were chosen to fit the frost weights and the Viking 2 winter, so those rows are not independent checks. The others are.
 
 | Part | Used in the simulation | Basis |
@@ -144,7 +155,7 @@ The yearly average is never colder than each latitude's own sunlight would keep 
 - **The Viking sensors** touched the ground and were not built for this, so they can be several degrees off themselves.
 - **The two instruments disagree** by about 8° on the southern frost, mostly because of how each finds the edge. The simulation follows TES, which also fits the weight of the frost.
 - **Not checked:** other landers, and anything about thicker air. We assume thick air evens out seasons as much as it evens out the gap between equator and poles.
-- **Left out:** the daily cycle itself, dust storms, weather, and the drop in air pressure while CO2 is frozen.
+- **Left out:** the daily cycle itself, dust storms, and weather. Temperatures and the freezing point of CO2 use the yearly average pressure.
 
 ## Evaporation and snow
 
