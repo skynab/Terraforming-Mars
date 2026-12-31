@@ -256,9 +256,9 @@ Each colony takes a share of the moisture out of the air, set by *Moisture drawn
 3. **Water and ice (built):** sea level, polar melt, volume readouts. *Done when filled volume matches an independent calculation.*
 4. **Magnetic field, air and life (built):** magnetic field, atmosphere, temperature, vegetation, the two modes, and a timeline. *Done when poles land at the chosen coordinates and atmosphere loss matches a hand calculation with the field on and off.*
 5. **Craters (built):** strike tool, undo and reset. Water refills the new terrain.
-6. **Finish (built, except Firefox testing):** scenarios, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.
+6. **Finish (built):** scenarios, shareable links, sharper tiles, touch polish, and testing in Chrome, Firefox, Safari and Edge.
 
-**Browser testing so far:** Chrome and Edge 159 and WebKit 27.2 (Safari's engine, on Windows and at iPhone size) run without errors. Still to test: Firefox, Safari on a real Mac, and real phones.
+**Browser testing so far:** Chrome and Edge 159 and WebKit 27.2 (Safari's engine, on Windows and at iPhone size) run without errors. Firefox was checked by hand and looked fine. Still to test: Safari on a real Mac, and real phones.
 
 Phases 1–3 make a usable first release.
 

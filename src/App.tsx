@@ -33,6 +33,36 @@ const LEGENDS = {
 const TOUCH = matchMedia('(pointer: coarse)').matches
 const PHONE = '(max-width: 640px)'
 
+/** What a scenario shows, with a button for what it assumes. */
+function About({ scenario }: { scenario: Preset }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="about">
+      <p className="note" role="status">
+        <strong>{scenario.name}.</strong> {scenario.note}
+      </p>
+      <button
+        className="info"
+        aria-label="What this scenario assumes"
+        title="What this scenario assumes"
+        aria-expanded={open}
+        aria-controls="assumes"
+        onClick={() => setOpen(!open)}
+      >
+        i
+      </button>
+      <div className="note" id="assumes" hidden={!open}>
+        <strong>What this assumes</strong>
+        <ul>
+          {scenario.assumes.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 type Status = 'loading' | 'sharpening' | 'ready' | 'error'
 
 export function App() {
@@ -342,11 +372,7 @@ export function App() {
             </option>
           ))}
         </select>
-        {scenario && (
-          <p className="note" role="status">
-            <strong>{scenario.name}.</strong> {scenario.note}
-          </p>
-        )}
+        {scenario && <About key={scenario.name} scenario={scenario} />}
 
         <div className="views" role="group" aria-label="Mode">
           {(['sandbox', 'realistic'] as const).map((mode) => (
@@ -354,7 +380,10 @@ export function App() {
               key={mode}
               aria-pressed={settings.mode === mode}
               disabled={!loaded}
-              onClick={() => setSettings((s) => ({ ...s, mode }))}
+              onClick={() => {
+                if (mode !== settings.mode) setScenario(null)
+                setSettings((s) => ({ ...s, mode }))
+              }}
             >
               {mode === 'sandbox' ? 'Sandbox' : 'Realistic'}
             </button>
