@@ -25,13 +25,13 @@ A 3D map of Mars that runs in any modern web browser. It uses real elevation dat
 | Magnetic field | Restores a global field. A strong one slows atmosphere loss; a weak one speeds it up. See below. |
 | Atmosphere | Sets pressure, which changes temperature, haze, sky color and whether liquid water is stable. |
 | Polar melt | Shrinks the caps and releases water and CO2. |
-| Sea level | Fills terrain below the chosen height, but only where the sea can flow. Shows water volume and percent of surface covered. |
+| Sea level | Fills terrain below the chosen height, but only where the sea can flow. Shows water volume and percent of surface covered. Sandbox draws it as open water unless *Freeze cold water* is ticked; Realistic always freezes it. |
 | Rain | Makes rivers that run downhill, fill hollows and reach the sea or dry up. In Realistic mode, melting snow does this instead. |
 | Vegetation | Grows where temperature, pressure, water and elevation allow. Cosmic radiation is shown but does not limit plants, which tolerate far more than Mars has. |
 | Meteor | Click to strike. Size, speed and angle set the crater's shape, rim and debris. |
 | Warming | Orbital mirrors add sunlight, and an artificial greenhouse gas traps heat. Both work in both modes and change only temperature and what depends on it. |
 | Dust | Fills the air with dust, which dims sunlight, hides the ground and changes the temperature shown. See below. |
-| Colonies | Click dry land to place up to 12. Sliders set how much moisture they draw from the air and how far that reaches. In Sandbox they can water the land around them. See below. |
+| Colonies | Click dry land to place up to 32. Sliders set how much moisture they draw from the air and how far that reaches. In Sandbox they can water the land around them. See below. |
 
 **Two modes:** in *Sandbox*, every slider is independent. In *Realistic*, controls affect each other and are limited by known resources. The climate model is simplified, and the site should say so.
 

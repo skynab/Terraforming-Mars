@@ -21,7 +21,7 @@ export const REACH = 300_000
 /** Shortest reach on offer, in metres. */
 export const LEAST_REACH = 50_000
 /** The shader has room for this many. */
-export const MAX_COLONIES = 12
+export const MAX_COLONIES = 32
 /** Some moisture always gets past, so that nothing below divides by zero. */
 const LEAST_LEFT = 0.05
 /** How fast frost points fall as air dries, in kelvin: heat to turn ice to vapor, over the gas constant. */

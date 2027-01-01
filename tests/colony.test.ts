@@ -107,7 +107,9 @@ describe('colonies on Mars', { timeout: 30_000 }, async () => {
     const { settings } = PRESETS.find((p) => p.name === 'Comets and lichen')!
     const w = run(settings)
     expect(w.colonies!.drowned).toBe(0)
-    expect(w.colonies!.gardenKm2 / (8 * Math.PI * 160 ** 2)).toBeGreaterThan(0.9)
+    expect(w.colonies!.sites).toHaveLength(24)
+    expect(w.colonies!.gardenKm2 / (24 * Math.PI * 160 ** 2)).toBeGreaterThan(0.9)
+    expect(w).toMatchObject({ freezes: true, seaState: 'frozen' })
     expect(w.water.coverage).toBeLessThan(0.05)
     expect(w.plants.coverage).toBeGreaterThan(0.7)
     expect(w.plants.coverage).toBeLessThan(0.95)

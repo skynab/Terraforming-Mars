@@ -34,7 +34,7 @@ const planet = new Planet(
 )
 const run = (change: Partial<Controls> = {}) =>
   simulate(planet, {
-    mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, lichen: false, field: none, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
+    mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, freeze: false, lichen: false, field: none, pressure: 6.1, soilCO2: 0, years: 0, season: null, sunlight: 0, gas: 0, melt: 0, sea: -9000, plants: 0, strikes: [], ...change,
   })
 
 describe('magnetic poles', () => {
@@ -125,6 +125,11 @@ describe('climate', () => {
     expect(temperatureAt(c, -Math.PI / 2, 0)).toBeLessThan(temperatureAt(c, -Math.PI / 4, 0))
     expect(temperatureAt(c, 0, 10_000)).toBeCloseTo(c.equator - 25)
   })
+  it('draws cold water as ice in Sandbox only when asked', () => {
+    expect(run({ mode: 'sandbox', sea: -3790 }).freezes).toBe(false)
+    expect(run({ mode: 'sandbox', sea: -3790, freeze: true }).freezes).toBe(true)
+    expect(run().freezes).toBe(true)
+  })
   it('knows when water freezes and boils', () => {
     expect(waterState(260, 1000)).toBe('frozen')
     expect(waterState(280, 1000)).toBe('liquid')
@@ -165,9 +170,9 @@ describe('modes', () => {
     expect(other.plants.coverage).toBeCloseTo(cold.plants.coverage, 2)
   })
   it('sandbox plants cover the chosen share of dry land', () => {
-    const land = 1 - run({ mode: 'sandbox', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, lichen: false, melt: 1 }).water.coverage
+    const land = 1 - run({ mode: 'sandbox', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, freeze: false, lichen: false, melt: 1 }).water.coverage
     for (const plants of [0, 0.25, 0.5, 1]) {
-      const { coverage } = run({ mode: 'sandbox', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, lichen: false, melt: 1, plants }).plants
+      const { coverage } = run({ mode: 'sandbox', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, freeze: false, lichen: false, melt: 1, plants }).plants
       expect(Math.abs(coverage - land * plants)).toBeLessThan(0.02)
     }
   })

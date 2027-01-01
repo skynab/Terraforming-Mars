@@ -62,6 +62,8 @@ export interface Controls extends Warming {
   melt: number
   /** Sandbox: sea level in metres, or 'meltwater'. */
   sea: number | 'meltwater'
+  /** Sandbox: water colder than freezing is drawn as ice. Realistic always does this. */
+  freeze: boolean
   /** Sandbox: share of dry land with plants, 0 to 1. */
   plants: number
   /** Sandbox: the plants are lichen, which puts up with dry air but not with great cold. */
@@ -429,7 +431,7 @@ export function simulate(planet: Planet, c: Controls): World {
     frostMass: now === null ? 0 : cycle.frost[now],
     before,
     snowCover: snowy.filter(Boolean).length / SPOTS.length,
-    freezes: realistic,
+    freezes: realistic || c.freeze,
     plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing, lichen },
     garden,
   }

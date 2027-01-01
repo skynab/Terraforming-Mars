@@ -65,6 +65,7 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('moisture', round(s.moisture, 2), String(DEFAULTS.moisture))
   add('reach', s.reach / 1000, DEFAULTS.reach / 1000)
   add('watering', s.watering ? 1 : 0, 0)
+  add('freeze', s.freeze ? 1 : 0, 0)
   add('height', exaggeration, DEFAULT_EXAGGERATION)
   add('colors', colorMode, 'natural')
   add('showfield', showField ? 1 : 0, 0)
@@ -183,6 +184,7 @@ export function decode(text: string): Shared {
       moisture: number('moisture', DEFAULTS.moisture, 0, 1),
       reach: number('reach', DEFAULTS.reach / 1000, LEAST_REACH / 1000, REACH / 1000) * 1000,
       watering: flag('watering'),
+      freeze: flag('freeze'),
     },
     exaggeration: Math.round(number('height', DEFAULT_EXAGGERATION, 1, 20)),
     colorMode: choice(params.get('colors'), COLORS, 'natural'),

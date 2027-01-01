@@ -29,6 +29,7 @@ export const DEFAULTS: Settings = {
   melt: 0,
   seaLevel: DRY_LEVEL,
   meltwaterOnly: false,
+  freeze: false,
   plants: 0,
   lichen: false,
   rain: 0,
@@ -239,6 +240,10 @@ export function Tools(props: {
               />
               Use only water from the ice
             </label>
+            <label className="check">
+              <input type="checkbox" checked={s.freeze} onChange={(e) => onChange({ freeze: e.target.checked })} />
+              Freeze cold water
+            </label>
             <Slider
               label="Rain that runs off"
               shown={s.rain === 0 ? 'None' : `${s.rain} mm a year`}
@@ -266,7 +271,7 @@ export function Tools(props: {
               ...(w.rivers ? riverRows(w.rivers) : []),
               ['If spread evenly', `${w.water.evenDepth.toFixed(w.water.evenDepth < 100 ? 1 : 0)} m deep`],
               ['Deepest point', format.metres(w.water.deepest)],
-              [realistic ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
+              [w.freezes ? 'State of the sea' : 'In reality it would be', w.seaState ? SEA_STATES[w.seaState] : 'No sea'],
             ]}
           />
         )}
