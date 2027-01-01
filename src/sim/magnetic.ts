@@ -2,8 +2,11 @@ import { DEG, wrapLon, type LonLat } from '../globe/geo.ts'
 
 /** Earth's field at its equator, in nanotesla. */
 export const EARTH_FIELD = 30_000
-/** Air Mars loses today, in kilograms per second (NASA's MAVEN mission). */
-export const LOSS_TODAY = 0.1
+/**
+ * Gas Mars loses today, in kilograms per second: the middle of the 2-3 kg/s of
+ * hydrogen and oxygen that NASA's MAVEN mission found (Jakosky et al. 2018).
+ */
+export const LOSS_TODAY = 2.5
 
 export interface MagneticField {
   /** 'core' is a restarted dynamo, 'shield' a magnet between Mars and the Sun. */
@@ -51,6 +54,8 @@ const PEAK_FACTOR = 3
  * Core field: simulations by Egan et al. 2019 for 0-150 nT. A weak field speeds
  * escape up, about 3 times at 50 nT; beyond that it falls as B^-0.67. Using
  * that slope up to Earth-like fields is our extrapolation.
+ * The simulations cover charged particles only, about 0.1 kg/s today. Applying
+ * the factor to the whole loss is our simplification.
  * Shield: our assumption that it stops up to 90% of the loss at 1 tesla. No
  * published figure was found.
  */

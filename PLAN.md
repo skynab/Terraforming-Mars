@@ -56,14 +56,14 @@ Mars's core dynamo appears to have shut down between 3.7 and 4.2 billion years a
 
 **What it changes in Realistic mode**
 
-- **Atmosphere loss:** today's rate is about [100 grams per second](https://www.nasa.gov/news-release/nasa-mission-reveals-speed-of-solar-wind-stripping-martian-atmosphere). At that rate, losing the present atmosphere (about 2.5 × 10^16 kg) would take roughly 8 billion years. A field therefore protects air over geological time but does **not** create air. The timeline must run to millions of years for the effect to show.
+- **Atmosphere loss:** Mars loses [2 to 3 kg of hydrogen and oxygen per second](https://experts.arizona.edu/en/publications/loss-of-the-martian-atmosphere-to-space-present-day-loss-rates-de/) today, and we use 2.5. At that rate, losing the present atmosphere (about 2.4 × 10^16 kg) would take roughly 300 million years. The solar wind strips only about [100 grams per second](https://www.nasa.gov/news-release/nasa-mission-reveals-speed-of-solar-wind-stripping-martian-atmosphere) of this. Much of the rest is hydrogen that comes from water, so counting it all as air overstates how fast the air thins. A field therefore protects air over geological time but does **not** create air. The timeline must run to millions of years for the effect to show.
 - **Radiation:** thicker air blocks far more cosmic radiation than a field does. An orbital shield does not block it at all, because cosmic rays come from every direction.
 
 **How strong the effects are**
 
 | Effect | Used in the simulation | Basis |
 |---|---|---|
-| Air loss, core field | Rises to 3× today's rate at 50 nT, then falls as strength^-0.67. Better than no field above about 260 nT. | [Simulations up to 150 nT](https://arxiv.org/abs/1907.02978). Stretching this to Earth-like fields (30,000 nT) is our extrapolation. |
+| Air loss, core field | Rises to 3× today's rate at 50 nT, then falls as strength^-0.67. Better than no field above about 260 nT. | [Simulations up to 150 nT](https://arxiv.org/abs/1907.02978). Stretching this to Earth-like fields (30,000 nT) is our extrapolation. So is applying it to the whole loss, since the simulations cover only charged particles. |
 | Air loss, orbital shield | Up to 90% less at 1 tesla | Our assumption. No published figure found. |
 | Radiation and air | Exponential between Mars today (0.64 mSv/day) and Earth (0.3 mSv/year) | Both ends are published. The curve between them is our estimate. |
 | Radiation and field | About 9% less with an Earth-like field | Our estimate from standard cosmic ray formulas. |

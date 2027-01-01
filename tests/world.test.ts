@@ -74,24 +74,24 @@ describe('magnetic poles', () => {
 })
 
 describe('air loss', () => {
-  // By hand: today 0.1 kg/s, so 1 billion years (3.15576e16 s) takes 3.156e15 kg.
-  // Pressure = mass × 3.72 / 1.4494e14 m² = 81.0 Pa = 0.810 mbar.
+  // By hand: today 2.5 kg/s, so 100 million years (3.15576e15 s) takes 7.889e15 kg.
+  // Pressure = mass × 3.72 / 1.4494e14 m² = 202.5 Pa = 2.025 mbar.
   it('matches a hand calculation without a field', () => {
-    expect(run({ years: 1e9 }).pressure).toBeCloseTo(6.1 - 0.81, 3)
+    expect(run({ years: 1e8 }).pressure).toBeCloseTo(6.1 - 2.025, 3)
   })
   it('matches a hand calculation with an Earth-like field', () => {
-    // 3 × (30000 / 50)^-0.67 = 0.0413, so 0.810 becomes 0.0334 mbar.
+    // 3 × (30000 / 50)^-0.67 = 0.0413, so 2.025 becomes 0.0836 mbar.
     expect(lossFactor(field())).toBeCloseTo(0.0413, 4)
-    expect(run({ years: 1e9, field: field() }).pressure).toBeCloseTo(6.1 - 0.0334, 3)
+    expect(run({ years: 1e8, field: field() }).pressure).toBeCloseTo(6.1 - 0.0836, 3)
   })
   it('is worse with a weak field than with none', () => {
     expect(lossFactor(field({ strength: 0 }))).toBe(1)
     expect(lossFactor(field({ strength: 50 }))).toBeCloseTo(3)
     expect(lossFactor(field({ strength: 250 }))).toBeGreaterThan(1)
     expect(lossFactor(field({ strength: 270 }))).toBeLessThan(1)
-    // 3 × 0.810 mbar per billion years empties 6.1 mbar in 2.5 billion.
-    expect(run({ years: 2.4e9, field: field({ strength: 50 }) }).pressure).toBeGreaterThan(0)
-    const empty = run({ years: 2.6e9, field: field({ strength: 50 }) })
+    // 3 × 2.025 mbar per 100 million years empties 6.1 mbar in 100.4 million.
+    expect(run({ years: 0.96e8, field: field({ strength: 50 }) }).pressure).toBeGreaterThan(0)
+    const empty = run({ years: 1.04e8, field: field({ strength: 50 }) })
     expect(empty.pressure).toBe(0)
     expect(Number.isFinite(empty.climate.mean)).toBe(true)
   })

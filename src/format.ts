@@ -46,6 +46,7 @@ export const dose = (v: number) =>
   v >= 1 ? `${grouped(v, v < 10 ? 1 : 0)} mSv/year` : v >= 0.01 ? `${v.toFixed(2)} mSv/year` : 'under 0.01 mSv/year'
 
 export const lossRate = (kgPerSecond: number) => {
+  if (kgPerSecond >= 1) return `${grouped(kgPerSecond, 1)} kg/s`
   const g = kgPerSecond * 1000
   return `${grouped(g, g < 10 ? 1 : 0)} g/s`
 }

@@ -138,14 +138,15 @@ export const PRESETS: Preset[] = [
   },
   {
     name: 'Weak field, thinner air',
-    note: 'A 50 nT field for 2 billion years. A field this weak speeds up the loss of air.',
+    note: 'A 50 nT field for 80 million years. A field this weak speeds up the loss of air.',
     assumes: [
       'Published simulations found that air escapes about three times as fast with a 50 nT field.',
-      'Air is lost at the same rate for all 2 billion years. In reality the Sun and the thinning air would change it.',
+      'Mars loses 2.5 kg of gas per second today. We assume the field speeds up all of it, though the simulations cover only the charged part.',
+      'Air is lost at the same rate for all 80 million years. In reality the Sun and the thinning air would change it.',
       'Only today’s 6.1 mbar of air is there to lose, and nothing adds more.',
       'No known technology can restart a planet’s core.',
     ],
-    settings: { mode: 'realistic', field: { ...core, strength: 50 }, years: 2e9 },
+    settings: { mode: 'realistic', field: { ...core, strength: 50 }, years: 8e7 },
   },
   {
     name: 'Green Mars',
