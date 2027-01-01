@@ -88,6 +88,26 @@ function Slider(props: {
   )
 }
 
+/** Time of year, in steps of 15 degrees around the Sun, after a first stop for the yearly average. */
+export function SeasonSlider(props: {
+  season: number | null
+  disabled?: boolean
+  onChange: (change: { season: number | null }) => void
+}) {
+  const { season } = props
+  return (
+    <Slider
+      label="Season"
+      shown={format.season(season)}
+      min={0}
+      max={24}
+      disabled={props.disabled}
+      value={season === null ? 0 : Math.round(season / 15) + 1}
+      onChange={(v) => props.onChange({ season: v === 0 ? null : (v - 1) * 15 })}
+    />
+  )
+}
+
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl>
@@ -185,14 +205,7 @@ export function Tools(props: {
   return (
     <div className="tools">
       <fieldset className="tool" disabled={disabled}>
-        <Slider
-          label="Season"
-          shown={format.season(s.season)}
-          min={0}
-          max={24}
-          value={s.season === null ? 0 : Math.round(s.season / 15) + 1}
-          onChange={(v) => onChange({ season: v === 0 ? null : (v - 1) * 15 })}
-        />
+        <SeasonSlider season={s.season} onChange={onChange} />
         {s.season !== null && <p className="note">Pale frost near the winter pole is frozen CO2 from the air.</p>}
       </fieldset>
       {realistic && (

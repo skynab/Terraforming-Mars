@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Credits } from './Credits.tsx'
 import { Faq } from './Faq.tsx'
-import { DEFAULTS, DEFAULT_IMPACT, Tools, toControls } from './Tools.tsx'
+import { DEFAULTS, DEFAULT_IMPACT, SeasonSlider, Tools, toControls, type Settings } from './Tools.tsx'
 import { degrees, metres, flow, percent } from './format.ts'
 import { DEG } from './globe/geo.ts'
 import { Globe, type ColorMode, type Reading, type ViewState } from './globe/globe.ts'
@@ -164,6 +164,11 @@ export function App() {
       removeEventListener('resize', measure)
     }
   }, [panelOpen])
+
+  const changeSettings = (change: Partial<Settings>) => {
+    setScenario(null)
+    setSettings((s) => ({ ...s, ...change }))
+  }
 
   const applyPreset = (preset: Preset) => {
     // Leaves a step in the history, so Back returns to what was here before.
@@ -419,10 +424,7 @@ export function App() {
           aiming={view.aiming}
           onImpact={setImpact}
           onAim={(aim) => globe.current?.setAiming(aim)}
-          onChange={(change) => {
-            setScenario(null)
-            setSettings((s) => ({ ...s, ...change }))
-          }}
+          onChange={changeSettings}
           onShowField={setShowField}
         />
 
@@ -457,6 +459,10 @@ export function App() {
             )}
             <span>{legend.high}</span>
           </div>
+        )}
+        {/* The same control as at the top of the panel, which is far from the map it changes here. */}
+        {colorMode === 'temperature' && (
+          <SeasonSlider season={settings.season} disabled={!loaded} onChange={changeSettings} />
         )}
         <button onClick={copyLink}>{copied || 'Copy link to this Mars'}</button>
       </section>
