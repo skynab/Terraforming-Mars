@@ -18,17 +18,26 @@ import { THIN_SNOW, type World } from './sim/world.ts'
 
 const DATA = `${import.meta.env.BASE_URL}data/`
 
-const gradient = (stops: [number, number, number, number][]) => {
+type Stops = [number, number, number, number][]
+
+/** How far along a legend a value falls, as a CSS percentage. */
+const along = (stops: Stops, value: number) => {
   const lo = stops[0][0]
   const hi = stops[stops.length - 1][0]
-  const parts = stops.map(
-    ([v, r, g, b]) => `rgb(${r} ${g} ${b}) ${(((v - lo) / (hi - lo)) * 100).toFixed(1)}%`,
-  )
+  return `${(((value - lo) / (hi - lo)) * 100).toFixed(1)}%`
+}
+const gradient = (stops: Stops) => {
+  const parts = stops.map(([v, r, g, b]) => `rgb(${r} ${g} ${b}) ${along(stops, v)}`)
   return `linear-gradient(to right, ${parts.join(', ')})`
 }
 const LEGENDS = {
-  elevation: { background: gradient(ELEVATION_STOPS), low: '−8 km', high: '21 km' },
-  temperature: { background: gradient(TEMPERATURE_STOPS), low: '−140 °C', high: '50 °C' },
+  elevation: { background: gradient(ELEVATION_STOPS), low: '−8 km', high: '21 km', zero: null },
+  temperature: {
+    background: gradient(TEMPERATURE_STOPS),
+    low: '−140 °C',
+    high: '50 °C',
+    zero: along(TEMPERATURE_STOPS, 0),
+  },
 }
 
 /** Touch screens have no pointer to hover with. */
@@ -438,6 +447,11 @@ export function App() {
           <div className="ramp">
             <div style={{ background: legend.background }} />
             <span>{legend.low}</span>
+            {legend.zero && (
+              <span className="zero" style={{ left: legend.zero }}>
+                0 °C
+              </span>
+            )}
             <span>{legend.high}</span>
           </div>
         )}
