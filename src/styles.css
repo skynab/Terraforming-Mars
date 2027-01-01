@@ -153,7 +153,6 @@ footer {
   min-height: 44px;
   padding: 8px 16px;
   display: flex;
-  flex-wrap: wrap;
   gap: 4px 16px;
   align-items: center;
   justify-content: space-between;
@@ -162,7 +161,7 @@ footer {
 }
 .reading { display: flex; flex-wrap: wrap; gap: 0 14px; font-variant-numeric: tabular-nums; }
 footer a { color: var(--muted); font-size: 13px; }
-.sources { display: flex; gap: 12px; align-items: center; }
+.sources { display: flex; flex-shrink: 0; gap: 12px; align-items: center; }
 .quiet, .quiet:hover { min-height: 0; padding: 4px; background: none; border: 0; font-size: 12px; color: var(--muted); opacity: 0.7; }
 .quiet:hover, .quiet:focus-visible { opacity: 1; }
 dialog {
@@ -204,5 +203,8 @@ dialog details + button { margin-top: 14px; }
 
 @media (max-width: 640px) {
   .panel, .panel.closed { max-height: 44dvh; top: 0; left: 0; right: 0; width: auto; padding: 10px 12px; gap: 10px; overscroll-behavior: contain; border-width: 0 0 1px; border-radius: 0; }
-  .zoom { bottom: 84px; }
+  footer { flex-direction: column; align-items: stretch; }
+  /* Room for two lines, so the footer keeps its height as the reading changes. */
+  .reading { min-height: 2.9em; align-content: start; }
+  .zoom { bottom: 128px; }
 }

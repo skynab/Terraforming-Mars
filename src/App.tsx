@@ -144,12 +144,15 @@ export function App() {
   // Centre the planet in the space the panel leaves free.
   useEffect(() => {
     const measure = () => {
-      const [p, f] = [panel.current!, footer.current!]
+      const p = panel.current!
+      const [reading, sources] = footer.current!.children as HTMLCollectionOf<HTMLElement>
       const phone = matchMedia(PHONE).matches
       globe.current?.setInsets({
         left: phone || !panelOpen ? 0 : p.offsetLeft + p.offsetWidth,
         top: phone ? p.offsetHeight : 0,
-        bottom: f.offsetHeight,
+        // Leaves out how tall the reading is now. Otherwise a longer reading would move
+        // the map, which changes the reading, and the two could flip back and forth.
+        bottom: 16 + sources.offsetHeight + (phone ? parseFloat(getComputedStyle(reading).minHeight) : 0),
       })
     }
     const watch = new ResizeObserver(measure)
