@@ -76,7 +76,7 @@ it('dries out real Mars over time and brings it back when time is reset', { time
   const planet = await inflatePlanet(file(level.file), file(level.ice), level)
   const run = (years: number, change: Partial<Controls> = {}) =>
     simulate(planet, {
-      mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, pressure: 6.1, soilCO2: 14, years, season: null, sunlight: 0, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
+      mode: 'realistic', rain: 0, dust: 0.5, colonies: [], moisture: 0.3, reach: 300_000, watering: false, lichen: false, pressure: 6.1, soilCO2: 14, years, season: null, sunlight: 0, gas: 1, melt: 1, sea: -9000, plants: 0, strikes: [],
       field: { method: 'none', strength: 0, shieldTesla: 0, tilt: 0, toward: 0, flipped: false }, ...change,
     })
   const full = run(0)

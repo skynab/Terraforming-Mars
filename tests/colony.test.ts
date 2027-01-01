@@ -4,9 +4,10 @@ import { MARS_RADIUS_M } from '../src/data/heightmap.ts'
 import { DEG, fromTile } from '../src/globe/geo.ts'
 import { DEFAULTS, toControls, type Settings } from '../src/Tools.tsx'
 import { MAX_COLONIES, REACH, around, asIfWarmer, drynessAt, edgeOf } from '../src/sim/colony.ts'
+import { PRESETS } from '../src/presets.ts'
 import { inflatePlanet } from '../src/sim/loadPlanet.ts'
 import { vaporPressure } from '../src/sim/vapor.ts'
-import { simulate } from '../src/sim/world.ts'
+import { LICHEN_TEMPERATURE, simulate } from '../src/sim/world.ts'
 
 const site = { lon: -20 * DEG, lat: 8 * DEG }
 const at = (metres: number, from = site) => fromTile(from, metres / MARS_RADIUS_M, 0)
@@ -18,6 +19,14 @@ describe('dry air', () => {
     expect(drynessAt(one, at(REACH))).toBeCloseTo(0.6 / Math.E, 2)
     expect(drynessAt(one, at(3 * REACH))).toBeLessThan(0.001)
     expect(drynessAt(one, at(edgeOf(0.6)))).toBeCloseTo(0.1, 2)
+  })
+  it('spreads less far with a shorter reach', () => {
+    const near = { sites: [site], draw: 0.6, reach: 100_000 }
+    expect(drynessAt(near, site)).toBeCloseTo(0.6)
+    expect(drynessAt(near, at(100_000))).toBeCloseTo(0.6 / Math.E, 2)
+    expect(edgeOf(0.6, 100_000)).toBeCloseTo(edgeOf(0.6) / 3, 5)
+    // A third of the reach covers a ninth of the area.
+    expect(around(near, (d) => d) / around({ sites: [site], draw: 0.6 }, (d) => d)).toBeCloseTo(1 / 9, 2)
   })
   it('works across the date line and at the poles', () => {
     for (const from of [{ lon: Math.PI - 0.01, lat: 0 }, { lon: 1, lat: 89.5 * DEG }]) {
@@ -73,6 +82,36 @@ describe('colonies on Mars', { timeout: 30_000 }, async () => {
     const olympus = { lon: -133.8 * DEG, lat: 18.65 * DEG }
     const old = { mode: 'realistic', melt: 1, soilCO2: 14, gas: 1, sunlight: 0.7, years: 1000, colonies: [olympus] } as const
     expect(run({ ...old, moisture: 1 }).snowCover).toBeLessThan(run({ ...old, moisture: 0 }).snowCover)
+  })
+  it('do not thin lichen, which stays off the coldest ground', () => {
+    const lichen = { ...green, plants: 1, lichen: true }
+    const [none, all] = [0, 1].map((moisture) => run({ ...lichen, moisture }).plants)
+    expect(all.coverage).toBe(none.coverage)
+    expect(all.coverage).toBeGreaterThan(0.5)
+    expect(run({ plants: 1, lichen: true, pressure: 300 }).plants.minTemperature).toBe(LICHEN_TEMPERATURE)
+    expect(run({ plants: 1, lichen: true, pressure: 300 }).plants.coverage).toBeLessThan(run({ plants: 1, pressure: 300 }).plants.coverage)
+  })
+  it('water a circle of land where it is warm and the air is thick enough', () => {
+    const wet: Partial<Settings> = { pressure: 1000, gas: 1, colonies: [site], moisture: 0.7, reach: 100_000, watering: true }
+    const circle = Math.PI * 80 ** 2
+    const { colonies } = run(wet)
+    expect(colonies!.gardenKm2 / circle).toBeCloseTo(1, 1)
+    // Two in one place water the same land.
+    expect(run({ ...wet, colonies: [site, site] }).colonies!.gardenKm2).toBeCloseTo(colonies!.gardenKm2)
+    expect(run({ ...wet, gas: 0, pressure: 101 }).colonies!.gardenKm2).toBe(0)
+    expect(run({ ...wet, pressure: 50 }).colonies!.gardenKm2).toBe(0)
+    expect(run({ ...wet, watering: false }).colonies!.gardenKm2).toBe(0)
+    expect(run({ ...wet, mode: 'realistic' }).colonies!.gardenKm2).toBe(0)
+  })
+  it('all stand on green land in the comet scenario', () => {
+    const { settings } = PRESETS.find((p) => p.name === 'Comets and lichen')!
+    const w = run(settings)
+    expect(w.colonies!.drowned).toBe(0)
+    expect(w.colonies!.gardenKm2 / (8 * Math.PI * 160 ** 2)).toBeGreaterThan(0.9)
+    expect(w.water.coverage).toBeLessThan(0.05)
+    expect(w.plants.coverage).toBeGreaterThan(0.7)
+    expect(w.plants.coverage).toBeLessThan(0.95)
+    planet.setStrikes([])
   })
   it('collect nothing under water', () => {
     const { colonies } = run({ ...green, colonies: [{ lon: -30 * DEG, lat: 70 * DEG }] })

@@ -3,7 +3,7 @@ import * as format from './format.ts'
 import { DEG } from './globe/geo.ts'
 import type { Aim } from './globe/globe.ts'
 import { MAX_GAS, gasMass, mirrorArea, mirrorMass, skyColor, temperatureAt } from './sim/climate.ts'
-import { MAX_COLONIES, NEEDED, type ColonyFacts } from './sim/colony.ts'
+import { LEAST_REACH, MAX_COLONIES, NEEDED, REACH, type ColonyFacts } from './sim/colony.ts'
 import { craterFor, type Impact, type Material } from './sim/crater.ts'
 import { EARTH_FIELD, LOSS_TODAY, type MagneticField } from './sim/magnetic.ts'
 import { CLEAR, MOST_DUST } from './sim/dust.ts'
@@ -30,11 +30,14 @@ export const DEFAULTS: Settings = {
   seaLevel: DRY_LEVEL,
   meltwaterOnly: false,
   plants: 0,
+  lichen: false,
   rain: 0,
   dust: CLEAR,
   strikes: [],
   colonies: [],
   moisture: 0.3,
+  reach: REACH,
+  watering: false,
 }
 
 export const DEFAULT_IMPACT: Impact = { material: 'rock', size: 10_000, speed: 10_000, angle: 45, from: 270 }
@@ -134,12 +137,18 @@ const riverRows = ({ runoffKm3, reaches, largest }: RiverFacts): [string, string
     : []),
 ]
 
-const colonyRows = ({ sites, drowned, vapor, perDay }: ColonyFacts): [string, string][] => [
+const colonyRows = ({ sites, drowned, vapor, perDay, garden, gardenKm2 }: ColonyFacts): [string, string][] => [
   ['Colonies', String(sites.length + drowned)],
   ...(drowned ? ([['Under water', String(drowned)]] as [string, string][]) : []),
   ['Water in the air', format.dampness(vapor)],
   ['Water a day, at most', format.tonnes(perDay)],
   ['Enough water for', format.people(perDay / NEEDED)],
+  ...(garden
+    ? ([
+        ['Green land around them', format.squareKm(gardenKm2)],
+        ...(gardenKm2 ? [['Water on it a day, at most', `${(perDay / gardenKm2 / 1e6).toPrecision(2)} mm`]] : []),
+      ] as [string, string][])
+    : []),
 ]
 
 const SEA_STATES = { frozen: 'Frozen', liquid: 'Liquid', boiling: 'Boils away' }
@@ -491,9 +500,17 @@ export function Tools(props: {
             onChange={(v) => onChange({ plants: v / 100 })}
           />
         )}
+        {!realistic && (
+          <label className="check">
+            <input type="checkbox" checked={s.lichen} onChange={(e) => onChange({ lichen: e.target.checked })} />
+            Hardy lichen
+          </label>
+        )}
         {w && <Facts rows={[['Mars covered by plants', format.percent(w.plants.coverage)]]} />}
         <p className="note">
-          {!realistic
+          {!realistic && s.lichen
+            ? 'Lichen puts up with dry air, but not with a yearly average below −25 °C.'
+            : !realistic
             ? 'Plants fill the warmest, lowest land first, even where they could not really live.'
             : w && w.plants.missing.length > 0
               ? `Nothing can grow yet. Missing: ${w.plants.missing.join(', ')}.`
@@ -517,6 +534,21 @@ export function Tools(props: {
           value={Math.round(s.moisture * 100)}
           onChange={(v) => onChange({ moisture: v / 100 })}
         />
+        <Slider
+          label="How far that reaches"
+          shown={format.km(s.reach)}
+          min={LEAST_REACH / 1000}
+          max={REACH / 1000}
+          step={10}
+          value={s.reach / 1000}
+          onChange={(v) => onChange({ reach: v * 1000 })}
+        />
+        {!realistic && (
+          <label className="check">
+            <input type="checkbox" checked={s.watering} onChange={(e) => onChange({ watering: e.target.checked })} />
+            Water the land around them
+          </label>
+        )}
         {w?.colonies && <Facts rows={colonyRows(w.colonies)} />}
         <div className="pair">
           <button
@@ -532,7 +564,9 @@ export function Tools(props: {
         <p className="note">
           {s.colonies.length >= MAX_COLONIES
             ? 'That is the most colonies allowed. Undo some to add more.'
-            : 'Air dries out around each colony, inside the ring. Plants and new snow thin there, and rivers shrink.'}
+            : !realistic && s.watering
+              ? 'Watered land turns green where the yearly average is above freezing and the air is above 100 mbar.'
+              : 'Air dries out around each colony, inside the ring. Plants and new snow thin there, and rivers shrink.'}
         </p>
       </Tool>
 

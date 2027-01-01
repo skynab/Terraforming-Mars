@@ -125,6 +125,27 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    name: 'Comets and lichen',
+    note: 'Comets brought air and a little water. Hardy lichen covers all but the coldest ground, and eight grounded ships draw water from the air to keep the land around them green.',
+    assumes: [
+      'The 300 mbar of CO2 is imagined. It would take about 45,000 comets, each 10 km wide, if a tenth of each were CO2. The ten craters stand for the largest.',
+      'Those comets would also bring enough water to cover Mars about 30 m deep. We assume most of it froze into the ground, leaving small seas.',
+      'The comets came long ago, were steered to hit at only 10 km/s, and the heat and dust have passed.',
+      '1 Pa of the greenhouse gas C3F8 is kept up as well. The CO2 alone would leave Mars much colder.',
+      'The lichen is engineered. It needs a yearly average above −25 °C, our estimate, and dry air does not slow it.',
+      'Each ship takes 70% of the moisture from the air around it, which recovers over 200 km, and waters the land out to 160 km. Real machines would manage far less.',
+      'People could go without pressure suits but would still need oxygen masks. The lichen makes oxygen far too slowly to change that, and it uses up CO2 to do so.',
+    ],
+    settings: {
+      seaLevel: -4700, pressure: 300, gas: 1, plants: 1, lichen: true, moisture: 0.7, reach: 200_000, watering: true,
+      colonies: [[-52, 20], [-66, -9], [-28, 3], [-155, 2], [-140, -13], [90, 12], [137, -3], [160, 20]].map(([lon, lat]) => ({ lon: lon * DEG, lat: lat * DEG })),
+      strikes: [
+        [-35, 40, 30], [-78, 52, 40], [-140, 42, 35], [-165, -27, 30], [-95, -36, 45],
+        [-20, -28, 25], [30, 25, 35], [110, 45, 40], [150, -40, 30], [55, -8, 25],
+      ].map(([lon, lat, km]) => ({ material: 'ice', size: km * 1000, speed: 10_000, angle: 45, from: 90, lon: lon * DEG, lat: lat * DEG, melt: 0 })),
+    },
+  },
+  {
     name: 'Restarted core',
     note: 'An Earth-strength magnetic field turns the solar wind aside.',
     assumes: [

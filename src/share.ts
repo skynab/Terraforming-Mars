@@ -2,7 +2,7 @@ import { DEFAULTS, DRY_LEVEL, type Settings } from './Tools.tsx'
 import { DEG } from './globe/geo.ts'
 import type { ColorMode, SavedView } from './globe/globe.ts'
 import type { Material, Strike } from './sim/crater.ts'
-import { MAX_COLONIES } from './sim/colony.ts'
+import { LEAST_REACH, MAX_COLONIES, REACH } from './sim/colony.ts'
 import { CLEAR, MOST_DUST } from './sim/dust.ts'
 import { MAX_GAS } from './sim/climate.ts'
 import { SOIL_CO2 } from './sim/world.ts'
@@ -47,6 +47,7 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('sun', round(s.sunlight, 2), '0')
   add('gas', s.gas, 0)
   add('plants', round(s.plants, 2), '0')
+  add('lichen', s.lichen ? 1 : 0, 0)
   add('field', s.field.method, 'none')
   add('nt', s.field.strength, DEFAULTS.field.strength)
   add('tesla', s.field.shieldTesla, DEFAULTS.field.shieldTesla)
@@ -62,6 +63,8 @@ export function encode({ settings: s, exaggeration, colorMode, showField, view }
   add('hits', hits.join('_'), '')
   add('colonies', s.colonies.map(({ lon, lat }) => `${round(lon / DEG, 2)},${round(lat / DEG, 2)}`).join('_'), '')
   add('moisture', round(s.moisture, 2), String(DEFAULTS.moisture))
+  add('reach', s.reach / 1000, DEFAULTS.reach / 1000)
+  add('watering', s.watering ? 1 : 0, 0)
   add('height', exaggeration, DEFAULT_EXAGGERATION)
   add('colors', colorMode, 'natural')
   add('showfield', showField ? 1 : 0, 0)
@@ -166,6 +169,7 @@ export function decode(text: string): Shared {
       sunlight: number('sun', 0, 0, 1),
       gas: number('gas', 0, 0, MAX_GAS),
       plants: number('plants', 0, 0, 1),
+      lichen: flag('lichen'),
       field: {
         method: choice(params.get('field'), METHODS, 'none'),
         strength: number('nt', f.strength, 0, 60_000),
@@ -177,6 +181,8 @@ export function decode(text: string): Shared {
       strikes,
       colonies,
       moisture: number('moisture', DEFAULTS.moisture, 0, 1),
+      reach: number('reach', DEFAULTS.reach / 1000, LEAST_REACH / 1000, REACH / 1000) * 1000,
+      watering: flag('watering'),
     },
     exaggeration: Math.round(number('height', DEFAULT_EXAGGERATION, 1, 20)),
     colorMode: choice(params.get('colors'), COLORS, 'natural'),

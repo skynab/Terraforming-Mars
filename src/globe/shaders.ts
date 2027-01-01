@@ -1,6 +1,5 @@
 import { LAPSE, SCALE_HEIGHT } from '../sim/climate.ts'
-import { MARS_RADIUS_M } from '../data/heightmap.ts'
-import { DRYING, MAX_COLONIES, REACH } from '../sim/colony.ts'
+import { DRYING, MAX_COLONIES } from '../sim/colony.ts'
 import { STEPS } from '../sim/rivers.ts'
 import { BANDS, CARRIED, FROST_SLOPE, GROUND, ICY, STEFAN, SWINGS, YEARLY } from '../sim/seasons.ts'
 
@@ -265,7 +264,9 @@ uniform sampler2D uRiverSizes;    // sizes from 0 to 31, with the largest nearby
 uniform float uRiverLeast[${RIVER_ZOOMS}]; // smallest size to show, by how large a cell is on screen
 uniform int uColonies;
 uniform vec3 uColony[${MAX_COLONIES}]; // direction of each colony from the centre of the planet
-uniform vec2 uDraw;      // share of the moisture they take, and the radius of the ring around them
+uniform vec3 uDraw;      // share of the moisture they take, the radius of the ring around them, and how far they reach
+uniform vec3 uGarden;    // watered land: coldest temperature, greatest height, and radius (0 = none)
+uniform bool uLichen;
 uniform vec3 uAim;       // longitude, latitude, crater radius while aiming (0 = off)
 uniform vec4 uBlast;     // longitude, latitude, crater radius, age 0..1 (radius 0 = none)
 uniform vec3 uSelection; // longitude, latitude, half size of the area being drawn
@@ -446,7 +447,7 @@ void main() {
     vec3 apart = out3 - uColony[k];
     float far = dot(apart, apart);
     // Farther than this, the effect is under 0.02%.
-    if (far < ${(9 * (REACH / MARS_RADIUS_M) ** 2).toFixed(8)}) moist *= 1.0 - uDraw.x * exp(-far / ${((REACH / MARS_RADIUS_M) ** 2).toFixed(8)});
+    if (far < 9.0 * uDraw.z * uDraw.z) moist *= 1.0 - uDraw.x * exp(-far / (uDraw.z * uDraw.z));
     ringed = min(ringed, sqrt(far));
   }
   vec3 color = surfaceColor(h);
@@ -459,7 +460,14 @@ void main() {
     float grows = smoothstep(-1.5, 1.5, summer + (patches - 0.5) * 8.0 - uPlants.x)
       * (1.0 - smoothstep(-200.0, 200.0, h + (patches - 0.5) * 600.0 - uPlants.y));
     vec3 green = mix(vec3(0.20, 0.33, 0.13), vec3(0.38, 0.46, 0.20), patches);
-    color = mix(color, green, grows * 0.9 * moist);
+    if (uLichen) green = mix(vec3(0.33, 0.42, 0.22), vec3(0.52, 0.57, 0.33), patches);
+    color = mix(color, green, grows * (uLichen ? 0.8 : 0.9 * moist));
+  }
+  if (uColorMode == 0 && ringed < uGarden.z * 1.2) {
+    float patches = noise(out3 * 240.0) * 0.5 + noise(out3 * 900.0) * 0.5;
+    float lush = (1.0 - smoothstep(0.8, 1.1, ringed / uGarden.z + (patches - 0.5) * 0.4))
+      * smoothstep(-1.5, 1.5, average - uGarden.x) * (1.0 - smoothstep(-200.0, 200.0, h - uGarden.y));
+    color = mix(color, mix(vec3(0.07, 0.25, 0.07), vec3(0.17, 0.40, 0.12), patches), lush * 0.95);
   }
   color = mix(color, ICE, smoothstep(5.0, 60.0, ground.y) * (uColorMode == 0 ? 1.0 : uColorMode == 1 ? 0.4 : 0.0));
   color *= 0.22 + max(dot(n, uSun), 0.0);

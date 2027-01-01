@@ -265,10 +265,10 @@ export function App() {
   useEffect(() => {
     const g = globe.current
     if (!g) return
-    g.setColonyRing(edgeOf(settings.moisture))
+    g.setColonyRing(edgeOf(settings.moisture, settings.reach))
     g.onColony = (at) =>
       setSettings((s) => (s.colonies.length >= MAX_COLONIES ? s : { ...s, colonies: [...s.colonies, at] }))
-  }, [settings.moisture])
+  }, [settings.moisture, settings.reach])
 
   const settled = settings.colonies.length >= MAX_COLONIES
   const full = settings.strikes.length >= MAX_STRIKES

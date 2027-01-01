@@ -14,8 +14,9 @@ import {
   type WaterState,
 } from './climate.ts'
 import { LOSS_TODAY, cosmicRayShare, lossFactor, type MagneticField } from './magnetic.ts'
-import type { LonLat } from '../globe/geo.ts'
-import { around, asIfWarmer, drynessAt, type Colonies, type ColonyFacts } from './colony.ts'
+import { MARS_RADIUS_M } from '../data/heightmap.ts'
+import { fromTile, type LonLat } from '../globe/geo.ts'
+import { apart, around, asIfWarmer, drynessAt, gardenOf, type Colonies, type ColonyFacts } from './colony.ts'
 import type { Strike } from './crater.ts'
 import { CLEAR, NO_SHIFT, stormFor, type Storm } from './dust.ts'
 import { NORTH_BASIN } from './flood.ts'
@@ -34,6 +35,12 @@ export const PLANT_PRESSURE = 100
 export const THIN_SNOW = 0.1
 /** The warmest month must reach this for plants, as at the cold edge of Earth's tundra. */
 export const PLANT_TEMPERATURE = FREEZING
+
+/**
+ * Yearly average that lichen needs, -25 °C. Our estimate: lichens grow in
+ * Antarctica's Dry Valleys, which average about -20 °C.
+ */
+export const LICHEN_TEMPERATURE = FREEZING - 25
 
 const SECONDS_PER_YEAR = 3.15576e7
 
@@ -57,6 +64,8 @@ export interface Controls extends Warming {
   sea: number | 'meltwater'
   /** Sandbox: share of dry land with plants, 0 to 1. */
   plants: number
+  /** Sandbox: the plants are lichen, which puts up with dry air but not with great cold. */
+  lichen: boolean
   /** Sandbox: rain that runs off the land, in millimetres a year. */
   rain: number
   /** Meteor strikes, oldest first. */
@@ -64,6 +73,10 @@ export interface Controls extends Warming {
   colonies: readonly LonLat[]
   /** Share of the moisture that colonies draw out of the air around them, 0 to 1. */
   moisture: number
+  /** Metres over which the air recovers around a colony. */
+  reach: number
+  /** Sandbox: colonies put the water on the land around them. */
+  watering: boolean
 }
 
 export interface World {
@@ -118,7 +131,10 @@ export interface World {
     coverage: number
     /** What rules plants out. Empty when they can grow. */
     missing: string[]
+    lichen: boolean
   }
+  /** Watered land is green where it is warmer than this, and below maxHeight. */
+  garden: { minTemperature: number; maxHeight: number }
 }
 
 /** Evenly spread places, used to measure plant cover and the state of the sea. */
@@ -260,6 +276,27 @@ function stormOf(c: Controls, climate: Climate, pressure: number): Storm | null 
   return lastStorm.storm
 }
 
+/** Dry land within a distance of any site that passes a test, in km². */
+function gardenArea(planet: Planet, sites: readonly LonLat[], radius: number, grows: (lat: number, height: number) => boolean): number {
+  const STEPS = 20
+  const angle = radius / MARS_RADIUS_M
+  const cell = ((2 * radius) / STEPS / 1000) ** 2
+  let km2 = 0
+  sites.forEach((site, i) => {
+    for (let a = 0; a < STEPS; a++)
+      for (let b = 0; b < STEPS; b++) {
+        const [x, y] = [a, b].map((k) => ((k + 0.5) / STEPS) * 2 - 1)
+        if (x * x + y * y > 1) continue
+        const at = fromTile(site, x * angle, y * angle)
+        // Land near two colonies counts once, for the first.
+        if (sites.some((other, j) => j < i && apart(other, at) < angle)) continue
+        const height = planet.ground(at.lon, at.lat)
+        if (planet.waterAt(at.lon, at.lat) <= height && grows(at.lat, height)) km2 += cell
+      }
+  })
+  return km2
+}
+
 /** Runs every module in order: field, air, temperature, ice, water, plants. */
 export function simulate(planet: Planet, c: Controls): World {
   const realistic = c.mode === 'realistic'
@@ -283,7 +320,7 @@ export function simulate(planet: Planet, c: Controls): World {
   })
   const { snow, runoff, loss } = (weathered as Weather | null) ?? { snow: NO_SNOW, runoff: null, loss: null }
   const dry = c.colonies.filter(({ lon, lat }) => planet.waterAt(lon, lat) <= planet.ground(lon, lat))
-  const colonies: Colonies | null = dry.length && c.moisture > 0 ? { sites: dry, draw: c.moisture } : null
+  const colonies: Colonies | null = dry.length && c.moisture > 0 ? { sites: dry, draw: c.moisture, reach: c.reach } : null
   if (realistic) {
     const flows = runoff?.some((metres) => metres > 0)
     planet.setRain(flows ? { climate: before, runoff: runoff!, loss: loss! } : null, [c.soilCO2, c.sunlight, c.gas, c.melt, c.years, runoff?.reduce((a, b) => a + b)].join(), colonies)
@@ -333,6 +370,7 @@ export function simulate(planet: Planet, c: Controls): World {
 
   const warmth = (i: number) =>
     realistic ? inSeason(warmest, SPOTS[i].lat, ground[i]) : temperatureAt(climate, SPOTS[i].lat, ground[i])
+  const lichen = !realistic && c.lichen
   let minTemperature = PLANT_TEMPERATURE
   let maxHeight = Infinity
   const missing: string[] = []
@@ -347,9 +385,14 @@ export function simulate(planet: Planet, c: Controls): World {
     const sorted = Float32Array.from(land, warmth).sort()
     const covered = Math.round(sorted.length * c.plants)
     minTemperature = covered === 0 ? Infinity : (sorted[sorted.length - covered - 1] ?? 0)
+    if (lichen) minTemperature = Math.max(minTemperature, LICHEN_TEMPERATURE)
   }
-  // Plants thin out as the air dries.
-  const growing = land.reduce((sum, i) => sum + (warmth(i) > minTemperature && ground[i] < maxHeight ? 1 - dryness[i] : 0), 0)
+  // Plants thin out as the air dries. Lichen does not.
+  const growing = land.reduce((sum, i) => sum + (warmth(i) > minTemperature && ground[i] < maxHeight ? (lichen ? 1 : 1 - dryness[i]) : 0), 0)
+
+  const garden = { minTemperature: PLANT_TEMPERATURE, maxHeight: SCALE_HEIGHT * Math.log(pressure / PLANT_PRESSURE) }
+  const gardenRadius = !realistic && c.watering && colonies ? gardenOf(c.reach) : 0
+  const gardenKm2 = gardenRadius ? gardenArea(planet, dry, gardenRadius, (lat, height) => temperatureAt(climate, lat, height) > garden.minTemperature && height < garden.maxHeight) : 0
 
   let vapor = 0
   let perDay = 0
@@ -377,7 +420,7 @@ export function simulate(planet: Planet, c: Controls): World {
     liquidLakes: inLakes === 0 ? 0 : lakeStates.liquid / inLakes,
     snow,
     rivers: planet.rivers?.facts ?? null,
-    colonies: c.colonies.length ? { sites: dry, draw: c.moisture, drowned: c.colonies.length - dry.length, vapor, perDay } : null,
+    colonies: c.colonies.length ? { sites: dry, draw: c.moisture, reach: c.reach, drowned: c.colonies.length - dry.length, vapor, perDay, garden: gardenRadius, gardenKm2 } : null,
     storm: stormOf(c, climate, pressure),
     push,
     warmest: realistic ? warmest : seasonPush('average', pressure, 0),
@@ -387,6 +430,7 @@ export function simulate(planet: Planet, c: Controls): World {
     before,
     snowCover: snowy.filter(Boolean).length / SPOTS.length,
     freezes: realistic,
-    plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing },
+    plants: { minTemperature, maxHeight, coverage: growing / SPOTS.length, missing, lichen },
+    garden,
   }
 }

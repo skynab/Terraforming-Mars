@@ -30,7 +30,7 @@ import {
 } from 'three'
 import { MARS_RADIUS_M, type DetailEntry, type HeightField } from '../data/heightmap.ts'
 import { skyColor, temperatureAt } from '../sim/climate.ts'
-import { MAX_COLONIES, asIfWarmer, drynessAt, edgeOf } from '../sim/colony.ts'
+import { MAX_COLONIES, REACH, asIfWarmer, drynessAt, edgeOf } from '../sim/colony.ts'
 import { NO_SHIFT } from '../sim/dust.ts'
 import { auroraAngle, magneticPoles, type MagneticField } from '../sim/magnetic.ts'
 import { BANDS, ICY, frostLog } from '../sim/seasons.ts'
@@ -238,7 +238,9 @@ export class Globe {
         uAim: { value: new Vector3() },
         uColonies: { value: 0 },
         uColony: { value: new Float32Array(MAX_COLONIES * 3) },
-        uDraw: { value: new Vector2() },
+        uDraw: { value: new Vector3() },
+        uGarden: { value: new Vector3() },
+        uLichen: { value: false },
         uBlast: { value: new Vector4() },
         uIce: { value: null },
         uIceRows: { value: 0 },
@@ -537,7 +539,10 @@ export class Globe {
     const { colonies } = world
     u.uColonies.value = colonies?.sites.length ?? 0
     u.uColony.value.set(colonies?.sites.flatMap((site) => [...direction(site)]) ?? [])
-    u.uDraw.value.set(colonies?.draw ?? 0, colonies ? edgeOf(colonies.draw) / MARS_RADIUS_M : 0)
+    const reach = colonies?.reach ?? REACH
+    u.uDraw.value.set(colonies?.draw ?? 0, colonies ? edgeOf(colonies.draw, reach) / MARS_RADIUS_M : 0, reach / MARS_RADIUS_M)
+    u.uGarden.value.set(world.garden.minTemperature, clamp(world.garden.maxHeight, -HUGE, HUGE), (colonies?.garden ?? 0) / MARS_RADIUS_M)
+    u.uLichen.value = plants.lichen
     this.setLabels([
       ...(colonies?.sites ?? []).map((at, i): Label => ['', `Colony ${i + 1}`, 'colony', at]),
       ...(hasPoles
